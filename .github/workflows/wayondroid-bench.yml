@@ -86,36 +86,56 @@ jobs:
 
   rom:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
+      # The OTA JSON is {"response": [ {"url": ...}, ... ]}, newest first, and the
+      # url is a SourceForge /download link that redirects. Everything is checked
+      # before it is packed: a truncated zip or a missing image fails here, not in
+      # a .vrom that boots to a black screen.
       - name: Waydroid OTA images (vanilla system + mainline vendor)
         run: |
           set -euo pipefail
           mkdir -p images
-          system_url=$(curl -sSfL https://ota.waydro.id/system/lineage/waydroid_arm64_only/VANILLA.json | jq -r '.url')
-          vendor_url=$(curl -sSfL https://ota.waydro.id/vendor/waydroid_arm64_only/MAINLINE.json | jq -r '.url')
-          echo "system: $system_url"
-          echo "vendor: $vendor_url"
-          curl -sSfL --retry 3 -o images/system.img "$system_url"
-          curl -sSfL --retry 3 -o images/vendor.img "$vendor_url"
+          fetch() {
+            json="$1"; name="$2"
+            url=$(curl -sSfL --retry 5 --retry-delay 5 "$json" | jq -r '.response[0].url')
+            case "$url" in
+              https://*) ;;
+              *) echo "ERROR: no url in $json (got '$url')" >&2; exit 1 ;;
+            esac
+            echo "$name <- $url"
+            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "images/$name.zip" "$url"
+            unzip -tq "images/$name.zip"
+            unzip -oq "images/$name.zip" -d images
+            rm -f "images/$name.zip"
+            if [ ! -s "images/$name.img" ]; then
+              echo "ERROR: $name.img missing or empty after unzip" >&2
+              ls -l images >&2
+              exit 1
+            fi
+          }
+          fetch https://ota.waydro.id/system/lineage/waydroid_arm64_only/VANILLA.json system
+          fetch https://ota.waydro.id/vendor/waydroid_arm64_only/MAINLINE.json vendor
           ls -l images
 
       - name: Pack the .vrom
         run: |
+          set -euo pipefail
           python3 rom/package_vrom.py images waydroid-lineage20-vanilla.vrom \
             --kind waydroid \
             --name "Waydroid LineageOS 20 vanilla" \
             --android-version 13 \
             --api-level 33 \
             --description "LineageOS 20 vanilla for the rootless engine, arm64-v8a"
+          test -s waydroid-lineage20-vanilla.vrom
           ls -l waydroid-lineage20-vanilla.vrom
 
       - uses: actions/upload-artifact@v4
         with:
           name: wayondroid-lineage20-vanilla
-          path: waydroid-lineage20-vanilla.vrom
+          path: wayondroid-lineage20-vanilla.vrom
           if-no-files-found: error
