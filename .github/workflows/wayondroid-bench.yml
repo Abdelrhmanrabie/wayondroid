@@ -52,15 +52,7 @@ jobs:
             "packaging==24.2" \
             "pyyaml==6.0.2" \
             "setuptools==75.6.0"
-          python3 - <<'PYEOF'
-          import mako, packaging, yaml, setuptools, mesonbuild
-          print("mesa build modules:",
-                "mako", mako.__version__,
-                "packaging", packaging.__version__,
-                "pyyaml", yaml.__version__,
-                "setuptools", setuptools.__version__,
-                "meson", mesonbuild.__version__ if hasattr(mesonbuild, "__version__") else "ok")
-          PYEOF
+          python3 -c "import mako, packaging, yaml, setuptools; print('mesa build modules: mako', mako.__version__, 'packaging', packaging.__version__, 'pyyaml', yaml.__version__, 'setuptools', setuptools.__version__)"
           if ! command -v cargo >/dev/null; then
             curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           fi
