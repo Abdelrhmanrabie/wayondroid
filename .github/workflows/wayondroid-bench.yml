@@ -76,6 +76,20 @@ jobs:
           scripts/gpu/build-gpu.sh
           ls -l app/src/main/jniLibs/arm64-v8a
 
+      # AGP 9.4.1's default NDK is 28.2.13676358; the project declares no
+      # ndkVersion, so gradle fetches that NDK itself and its download arrived as
+      # a corrupt zip ("Error reading Zip content from a SeekableByteChannel").
+      # sdkmanager installs it instead, then the NDK the GPU build used is
+      # dropped: gradle only needs this one and the runner's disk is finite.
+      - name: NDK the app module needs
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;28.2.13676358"
+          ls "$ANDROID_HOME/ndk"
+          rm -rf "$ANDROID_HOME/ndk/27.2.12479018"
+          ls "$ANDROID_HOME/ndk"
+          df -h /
+
       - name: Assemble the debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
@@ -153,8 +167,23 @@ jobs:
           test -s waydroid-lineage20-vanilla.vrom
           ls -l waydroid-lineage20-vanilla.vrom
 
+      # The last run packed the .vrom, listed it, and the upload then matched
+      # nothing. So: name the absolute path the action resolves, print what is
+      # there from the workspace root first, and upload the file as it is -
+      # archive: false skips a second pass over 1.87 GB of compressed images.
+      - name: Show what the upload will see
+        run: |
+          set -euo pipefail
+          pwd
+          echo "GITHUB_WORKSPACE=$GITHUB_WORKSPACE"
+          find "$GITHUB_WORKSPACE" -maxdepth 1 -name '*.vrom' -printf '%s %p\n'
+          stat -c '%s %n' "$GITHUB_WORKSPACE/wayondroid-lineage20-vanilla.vrom"
+          df -h /
+
       - uses: actions/upload-artifact@v4
         with:
           name: wayondroid-lineage20-vanilla
-          path: wayondroid-lineage20-vanilla.vrom
+          path: ${{ github.workspace }}/wayondroid-lineage20-vanilla.vrom
+          archive: false
           if-no-files-found: error
+
