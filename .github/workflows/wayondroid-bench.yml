@@ -112,6 +112,14 @@ jobs:
             unzip -tq "images/$name.zip"
             unzip -oq "images/$name.zip" -d images
             rm -f "images/$name.zip"
+            # The archive may name the image after its build rather than
+            # system.img: take the one .img it brought, if there is exactly one.
+            if [ ! -s "images/$name.img" ]; then
+              found=$(find images -maxdepth 1 -name '*.img' ! -name 'system.img' ! -name 'vendor.img' | head -2)
+              if [ "$(echo "$found" | grep -c .)" = "1" ]; then
+                mv "$found" "images/$name.img"
+              fi
+            fi
             if [ ! -s "images/$name.img" ]; then
               echo "ERROR: $name.img missing or empty after unzip" >&2
               ls -l images >&2
