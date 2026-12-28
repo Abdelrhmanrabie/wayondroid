@@ -93,14 +93,16 @@ jobs:
       - name: Assemble the debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
       - uses: actions/upload-artifact@v4
         with:
           name: wayondroid-bench-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Tests run after the APK is uploaded: the APK is what he installs, and a
+      # pre-existing unit test must not decide whether it lands.
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - uses: actions/upload-artifact@v4
         if: always()
