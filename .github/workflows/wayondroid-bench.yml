@@ -84,7 +84,10 @@ jobs:
       - name: NDK the app module needs
         run: |
           set -euo pipefail
-          sdkmanager --install "ndk;28.2.13676358"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER" || { echo "ERROR: no sdkmanager at $SDKMANAGER"; ls "$ANDROID_HOME" >&2; exit 1; }
+          "$SDKMANAGER" --version
+          "$SDKMANAGER" --install "ndk;28.2.13676358"
           ls "$ANDROID_HOME/ndk"
           rm -rf "$ANDROID_HOME/ndk/27.2.12479018"
           ls "$ANDROID_HOME/ndk"
@@ -114,6 +117,11 @@ jobs:
   rom:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      # One spelling, used by every step. The last run packed
+      # waydroid-... and then looked for wayondroid-..., which is why the upload
+      # matched nothing while the file was sitting right there.
+      VROM: waydroid-lineage20-vanilla.vrom
     steps:
       - uses: actions/checkout@v4
         with:
@@ -160,14 +168,14 @@ jobs:
       - name: Pack the .vrom
         run: |
           set -euo pipefail
-          python3 rom/package_vrom.py images waydroid-lineage20-vanilla.vrom \
+          python3 rom/package_vrom.py images "$VROM" \
             --kind waydroid \
             --name "Waydroid LineageOS 20 vanilla" \
             --android-version 13 \
             --api-level 33 \
             --description "LineageOS 20 vanilla for the rootless engine, arm64-v8a"
-          test -s waydroid-lineage20-vanilla.vrom
-          ls -l waydroid-lineage20-vanilla.vrom
+          test -s "$VROM"
+          ls -l "$VROM"
 
       # The last run packed the .vrom, listed it, and the upload then matched
       # nothing. So: name the absolute path the action resolves, print what is
@@ -179,13 +187,13 @@ jobs:
           pwd
           echo "GITHUB_WORKSPACE=$GITHUB_WORKSPACE"
           find "$GITHUB_WORKSPACE" -maxdepth 1 -name '*.vrom' -printf '%s %p\n'
-          stat -c '%s %n' "$GITHUB_WORKSPACE/wayondroid-lineage20-vanilla.vrom"
+          stat -c '%s %n' "$GITHUB_WORKSPACE/$VROM"
           df -h /
 
       - uses: actions/upload-artifact@v4
         with:
           name: wayondroid-lineage20-vanilla
-          path: ${{ github.workspace }}/wayondroid-lineage20-vanilla.vrom
+          path: ${{ github.workspace }}/${{ env.VROM }}
           archive: false
           if-no-files-found: error
 
