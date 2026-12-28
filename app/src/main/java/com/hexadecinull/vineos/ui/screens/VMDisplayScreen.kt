@@ -104,6 +104,18 @@ fun VMDisplayScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier =
     val guestAspect = if (vm.guestWidth > 0 && vm.guestHeight > 0) vm.guestWidth.toFloat() / vm.guestHeight else 9f / 16f
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        if (vm.fpsText.isNotEmpty()) {
+            Text(
+                text = vm.fpsText,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

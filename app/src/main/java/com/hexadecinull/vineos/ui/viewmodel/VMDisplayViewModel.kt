@@ -50,6 +50,9 @@ class VMDisplayViewModel @Inject constructor(
     var guestHeight by mutableStateOf(0)
         private set
     var hasFrame by mutableStateOf(false)
+
+    /** Frames a second on the phone, empty until one second has been measured. */
+    var fpsText by mutableStateOf("")
         private set
 
     val isActive: Boolean get() = status == VMStatus.BOOTING || status == VMStatus.RUNNING || status == VMStatus.PAUSED
@@ -58,6 +61,7 @@ class VMDisplayViewModel @Inject constructor(
     private var displayHandle = 0L
     private var surface: Surface? = null
     private val lock = Any()
+    private val fpsMeter = FpsMeter()
     private var jobs = emptyList<Job>()
 
     fun attach(id: String) {
@@ -83,6 +87,8 @@ class VMDisplayViewModel @Inject constructor(
         closeDisplay()
         instance = null
         hasFrame = false
+        fpsMeter.reset()
+        fpsText = ""
     }
 
     // Opens the guest's frame buffer as soon as it exists and keeps the guest size up to date
@@ -94,6 +100,10 @@ class VMDisplayViewModel @Inject constructor(
             } else {
                 val info = VineRuntime.displayInfo(handle)
                 hasFrame = info.size > 4 && info[4] > 0
+                if (info.size > 5) {
+                    val snap = fpsMeter.sample(info[5], info[4], System.nanoTime() / 1_000_000)
+                    if (snap != null) fpsText = "%.0f fps (worst %.0f, %d s)".format(snap.fps, snap.worstFps, snap.seconds)
+                }
                 if (info.size > 3 && info[2] > 0) {
                     guestWidth = info[2].toInt()
                     guestHeight = info[3].toInt()
