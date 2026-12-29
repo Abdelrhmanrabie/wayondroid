@@ -482,38 +482,64 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // which the image's own linkerconfig step writes in first stage - and this
     // engine starts init at second stage, so nothing ever writes it. The 20 image
     // survives that because it ships a prebuilt linker.config.pb; the 17.1 image
-    // has neither, only versioned sources under /system/etc. Copy the matching one
-    // into place, which is what linkerconfig would have done.
+    // has neither, only versioned sources under /system/etc.
+    //
+    // This is a hypothesis, not a requirement: if it cannot be staged, say what
+    // was tried in the log and let init run. Only the images themselves being
+    // unusable stops prep.
     {
+        std::string notes;
         const std::string linker_dir = R + "/linkerconfig";
+        if (!mkdirs(linker_dir)) notes += "cannot create " + linker_dir + "\n";
         const std::string linker_cfg = linker_dir + "/ld.config.txt";
-        if (!is_regular_file(linker_cfg)) {
+        if (is_regular_file(linker_cfg)) {
+            notes += "already there: " + linker_cfg + "\n";
+        } else {
             std::string sdk;
             if (const auto bp = read_file(R + "/system/build.prop")) {
                 const std::string key = "ro.build.version.sdk=";
                 const size_t at = bp->find(key);
                 if (at != std::string::npos) {
-                    size_t end = bp->find('\n', at);
-                    if (end == std::string::npos) end = bp->size();
-                    sdk = bp->substr(at + key.size(), end - (at + key.size()));
+                    size_t nl = bp->find('\n', at);
+                    if (nl == std::string::npos) nl = bp->size();
+                    sdk = bp->substr(at + key.size(), nl - (at + key.size()));
                 }
             }
+            notes += "sdk: " + (sdk.empty() ? std::string("(not found)") : sdk) + "\n";
+            std::vector<std::string> candidates;
+            if (!sdk.empty()) candidates.push_back("/system/etc/ld.config." + sdk + ".txt");
+            candidates.push_back("/system/etc/ld.config.txt");
             std::string source;
-            if (!sdk.empty()) {
-                const std::string versioned = "/system/etc/ld.config." + sdk + ".txt";
-                if (is_regular_file(R + versioned)) source = versioned;
-            }
-            if (source.empty() && is_regular_file(R + "/system/etc/ld.config.txt")) {
-                source = "/system/etc/ld.config.txt";
+            for (const std::string& candidate : candidates) {
+                const bool there = is_regular_file(R + candidate);
+                notes += "candidate " + candidate + (there ? ": found" : ": missing") + "\n";
+                if (there && source.empty()) source = candidate;
             }
             if (!source.empty()) {
-                if (!mkdirs_or_fail(linker_dir, error) || !copy_mode(R + source, linker_cfg, 0644, error)) return false;
+                std::string why;
+                if (copy_mode(R + source, linker_cfg, 0644, &why)) {
+                    notes += "staged " + source + " as " + linker_cfg + "\n";
+                } else {
+                    notes += "could not stage " + source + ": " + why + "\n";
+                }
             }
         }
         const std::string vndk = R + "/system/etc/ld.config.vndk_lite.txt";
-        if (is_regular_file(vndk) && !is_regular_file(linker_dir + "/ld.config.vndk_lite.txt") &&
-            !copy_mode(vndk, linker_dir + "/ld.config.vndk_lite.txt", 0644, error))
-            return false;
+        const std::string vndk_dst = linker_dir + "/ld.config.vndk_lite.txt";
+        if (!is_regular_file(vndk)) {
+            notes += "no " + vndk + "\n";
+        } else if (is_regular_file(vndk_dst)) {
+            notes += "already there: " + vndk_dst + "\n";
+        } else {
+            std::string why;
+            if (copy_mode(vndk, vndk_dst, 0644, &why)) {
+                notes += "staged " + vndk + "\n";
+            } else {
+                notes += "could not stage " + vndk + ": " + why + "\n";
+            }
+        }
+        // Best effort: the log screen shows it, and nothing depends on it.
+        write_file(l.logs + "/linker-config.txt", notes);
     }
     // init parses /system/etc/init/hw/init.rc and only that. LineageOS 20 has the
     // file; Waydroid's Android 10 images keep the same file at the image root as
@@ -521,8 +547,14 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     {
         const std::string hw_init = R + "/system/etc/init/hw/init.rc";
         if (!is_regular_file(hw_init) && is_regular_file(R + "/init.rc")) {
-            if (!mkdirs_or_fail(R + "/system/etc/init/hw", error) || !copy_mode(R + "/init.rc", hw_init, 0644, error))
-                return false;
+            std::string why;
+            if (!mkdirs(R + "/system/etc/init/hw") || !copy_mode(R + "/init.rc", hw_init, 0644, &why)) {
+                // Optional, like the linker config: record it and carry on.
+                if (FILE* f = fopen((l.logs + "/init-rc.txt").c_str(), "w")) {
+                    fputs(("could not stage " + hw_init + ": " + why + "\n").c_str(), f);
+                    fclose(f);
+                }
+            }
         }
     }
     if (!copy_mode(o.lib_dir + "/libvine_lmkd.so", R + "/system/bin/vine_lmkd", 0755, error)) return false;
