@@ -140,3 +140,7 @@ deps/rutabaga_gfx/
 
 # Rust build output (local cargo check)
 target/
+
+# Python bytecode
+__pycache__/
+*.pyc
