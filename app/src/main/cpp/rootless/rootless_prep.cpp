@@ -618,6 +618,35 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         vulkan_driver = "lvp";
     }
     if (!write_mode(R + "/vendor/waydroid.prop", waydroid_prop(o.dpi, o.gpu, egl_driver, vulkan_driver), 0644, error)) return false;
+    {
+        // What the guest was actually given for graphics, in one file: when the
+        // guest does not draw, the question is always whether it is looking at
+        // our driver or at nothing.
+        std::string g = "guest graphics wiring\n";
+        g += "ro.hardware.egl     = " + egl_driver + "\n";
+        g += std::string("ro.hardware.vulkan  = ") + (o.gpu ? "gfxstream" : (vulkan_driver.empty() ? "(unset)" : vulkan_driver)) + "\n";
+        g += std::string("ro.hardware.gralloc = ") + (o.gpu ? "vine" : "default") + "\n";
+        for (const char* f : {"/vendor/lib64/hw/vulkan.gfxstream.so", "/vendor/lib64/hw/gralloc.vine.so",
+                              "/vendor/lib64/hw/gralloc.default.so", "/vendor/lib64/egl/libEGL_angle.so",
+                              "/vendor/lib64/egl/libEGL_swiftshader.so"}) {
+            g += std::string(f) + (is_regular_file(R + f) ? "  present" : "  missing") + "\n";
+        }
+        // The guest's libvulkan reads these first; anything in here that is not
+        // our HAL wins over ro.hardware.vulkan.
+        const std::string icd = R + "/vendor/etc/vulkan/icd.d";
+        if (DIR* d = opendir(icd.c_str())) {
+            g += icd + "\n";
+            while (dirent* e = readdir(d)) {
+                const std::string n = e->d_name;
+                if (n == "." || n == "..") continue;
+                g += "  " + n + "\n";
+            }
+            closedir(d);
+        } else {
+            g += icd + "  (absent)\n";
+        }
+        write_file(l.logs + "/gpu.txt", g);
+    }
     if (o.gpu && (!copy_mode(o.lib_dir + "/libvine_vk_gfxstream.so", hw + "/vulkan.gfxstream.so", 0644, error) ||
                   !copy_mode(o.lib_dir + "/libvine_gralloc.so", hw + "/gralloc.vine.so", 0644, error)))
         return false;

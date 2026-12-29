@@ -131,7 +131,7 @@ struct StderrLog;
 
 impl log::Log for StderrLog {
     fn enabled(&self, m: &log::Metadata) -> bool {
-        m.level() <= log::Level::Warn
+        m.level() <= log::max_level()
     }
     fn log(&self, r: &log::Record) {
         if self.enabled(r.metadata()) {
@@ -144,7 +144,18 @@ impl log::Log for StderrLog {
 static LOGGER: StderrLog = StderrLog;
 
 fn main() {
-    let _ = log::set_logger(&LOGGER).map(|()| log::set_max_level(log::LevelFilter::Warn));
+    // kumquat and rutabaga say what they are doing at info: the guest connecting,
+    // the capset it asks for, instance and device creation. With that silenced a
+    // guest that never reached the GPU looks exactly like one that reached it and
+    // stalled, which is the question we are trying to answer.
+    let level = match std::env::var("VINE_KUMQUAT_LOG").unwrap_or_else(|_| "info".into()).as_str() {
+        "trace" => log::LevelFilter::Trace,
+        "debug" => log::LevelFilter::Debug,
+        "warn" => log::LevelFilter::Warn,
+        "off" => log::LevelFilter::Off,
+        _ => log::LevelFilter::Info,
+    };
+    let _ = log::set_logger(&LOGGER).map(|_| log::set_max_level(level));
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 3 && args.len() != 4 {
         eprintln!("usage: vine_kumquat GPU_SOCKET GRALLOC_SOCKET [AHB_SOCKET]");

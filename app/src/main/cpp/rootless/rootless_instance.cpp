@@ -749,8 +749,11 @@ std::string Instance::diagnostics() const {
     }
     const std::string kmsg = tail_file(layout_.rootfs + "/dev/kmsg", 40);
     if (!kmsg.empty()) out += "\n--- kmsg\n" + kmsg;
-    if (booted_ && state_ == State::Running) {
-        const ExecResult r = exec({"logcat", "-d", "-t", "80", "-v", "brief"}, 8000);
+    // Not only when booted: a guest that stalls mid-boot is exactly when its
+    // logcat is the thing that says why, and by then init has been up for a
+    // while and can answer.
+    if (state_ == State::Running || state_ == State::Booting) {
+        const ExecResult r = exec({"logcat", "-d", "-t", "200", "-v", "brief"}, 8000);
         if (!r.output.empty()) out += "\n--- logcat\n" + r.output;
     }
     return out;

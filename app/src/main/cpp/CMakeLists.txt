@@ -17,6 +17,15 @@ add_compile_definitions(_FILE_OFFSET_BITS=64)
 # means a target added later cannot miss it.
 add_link_options(-Wl,-z,max-page-size=16384)
 
+# The APK that ships is the debug variant (assembleDebug in CI), and AGP builds
+# it with no -O flag at all: every library below - the display path, the audio
+# path, the gralloc shim, the app's own frame presenter - would run at -O0 while
+# the engine binary next to it is -O2. That is a difference he can feel. Release
+# configurations keep their own flags.
+if(NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    add_compile_options(-O2)
+endif()
+
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_options(
         -Wall -Wextra -Wpedantic -Wshadow

@@ -73,7 +73,11 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            isDebuggable = true
+            // Not debuggable: this is the artifact that ships and gets measured,
+            // and android:debuggable changes how ART compiles and runs the app.
+            // The package name, the signing key and the install path stay as they
+            // were, so it upgrades in place over the previous builds.
+            isDebuggable = false
         }
     }
 
