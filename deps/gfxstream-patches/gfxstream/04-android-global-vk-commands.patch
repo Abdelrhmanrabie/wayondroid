@@ -1,0 +1,56 @@
+From: tawc
+Origin: own
+
+Android's Vulkan loader does not export the global commands (vkCreateInstance,
+vkEnumerateInstanceExtensionProperties, vkEnumerateInstanceLayerProperties,
+vkEnumerateInstanceVersion) as dlsym-able symbols; they are only reachable
+through vkGetInstanceProcAddr(NULL, name). The generated dispatch table fills
+them with plain dlsym, so on a phone they are all null while every other entry
+point resolves - which is exactly what vulkan_dispatch_check_instance_
+VK_VERSION_1_0 reports, once per symbol, and then no Vulkan client can create an
+instance. In the rootless engine that client is the guest's gfxstream Vulkan HAL,
+so SurfaceFlinger segfaults in a loop.
+
+Fill them from vkGetInstanceProcAddr when dlsym left them null. Desktop loaders
+export them directly, so this is a no-op there.
+
+diff --git a/host/vulkan/vulkan_dispatch.cpp b/host/vulkan/vulkan_dispatch.cpp
+index 4a64b48..d7f1dc7 100644
+--- a/host/vulkan/vulkan_dispatch.cpp
++++ b/host/vulkan/vulkan_dispatch.cpp
+@@ -481,6 +481,35 @@ void VulkanDispatchImpl::initialize(bool forTesting) {
+     init_vulkan_dispatch_from_system_loader(sVulkanDispatchDlOpen, sVulkanDispatchDlSym,
+                                             &mDispatch);
+ 
++    // Android's Vulkan loader does not export the global commands as symbols:
++    // dlsym("vkCreateInstance") and friends come back null while every other
++    // entry point resolves, so the generated dispatch table looks fine until
++    // vulkan_dispatch_check_instance_VK_VERSION_1_0 fails and no Vulkan client
++    // can create an instance (SurfaceFlinger segfaults in the guest). Per the
++    // loader spec the globals are queried through vkGetInstanceProcAddr(NULL, name).
++    if (mDispatch.vkGetInstanceProcAddr) {
++        if (!mDispatch.vkCreateInstance) {
++            mDispatch.vkCreateInstance = reinterpret_cast<PFN_vkCreateInstance>(
++                mDispatch.vkGetInstanceProcAddr(nullptr, "vkCreateInstance"));
++        }
++        if (!mDispatch.vkEnumerateInstanceExtensionProperties) {
++            mDispatch.vkEnumerateInstanceExtensionProperties =
++                reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
++                    mDispatch.vkGetInstanceProcAddr(nullptr,
++                                                    "vkEnumerateInstanceExtensionProperties"));
++        }
++        if (!mDispatch.vkEnumerateInstanceLayerProperties) {
++            mDispatch.vkEnumerateInstanceLayerProperties =
++                reinterpret_cast<PFN_vkEnumerateInstanceLayerProperties>(
++                    mDispatch.vkGetInstanceProcAddr(nullptr,
++                                                    "vkEnumerateInstanceLayerProperties"));
++        }
++        if (!mDispatch.vkEnumerateInstanceVersion) {
++            mDispatch.vkEnumerateInstanceVersion = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
++                mDispatch.vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"));
++        }
++    }
++
+     mInitialized = true;
+ }
+ 
