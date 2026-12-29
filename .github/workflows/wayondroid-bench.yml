@@ -96,6 +96,13 @@ jobs:
       - name: Assemble the debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
+      # What ships, measured: every library in the APK, its ELF LOAD alignment
+      # and its zip position. Informational - it never decides whether the APK
+      # lands - but the table is the only place the real numbers show up.
+      - name: 16 KB page-size check
+        continue-on-error: true
+        run: ./scripts/check-16kb.sh app/build/outputs/apk/debug/app-debug.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: wayondroid-bench-debug

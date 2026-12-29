@@ -270,6 +270,9 @@ COMMON_LDFLAGS=(
     -Wl,--build-id=none
     -Wl,-z,noexecstack
     -Wl,-z,relro
+    # 16 KB page size: an unaligned LOAD segment cannot be mapped on a
+    # 16 KB kernel, and Android 17 warns about these binaries today.
+    -Wl,-z,max-page-size=16384
 )
 
 # Build one binary (production or testhost) for one ABI.

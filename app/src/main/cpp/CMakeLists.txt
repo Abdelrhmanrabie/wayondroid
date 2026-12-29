@@ -11,6 +11,12 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Disk images are far bigger than 2 GB, so off_t must be 64 bit on the 32 bit ABIs too
 add_compile_definitions(_FILE_OFFSET_BITS=64)
 
+# 16 KB page size. Every library and executable here ships to a device that may
+# run a 16 KB kernel, and a LOAD segment aligned to 4 KB cannot be mapped there
+# at all. The per-target options below predate this line; keeping it global
+# means a target added later cannot miss it.
+add_link_options(-Wl,-z,max-page-size=16384)
+
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_options(
         -Wall -Wextra -Wpedantic -Wshadow

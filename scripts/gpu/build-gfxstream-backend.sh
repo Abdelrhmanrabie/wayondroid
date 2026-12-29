@@ -117,7 +117,11 @@ pkg-config = 'pkg-config'
 
 [built-in options]
 # libc++_shared.so sits next to it in the APK's library dir
-cpp_link_args = ['-Wl,-rpath,\$ORIGIN']
+# 16 KB page size: the guest and the app both live on a device whose
+# kernel may use 16 KB pages, and an unaligned LOAD segment cannot be
+# mapped there at all.
+cpp_link_args = ['-Wl,-rpath,\$ORIGIN', '-Wl,-z,max-page-size=16384']
+c_link_args = ['-Wl,-z,max-page-size=16384']
 
 [host_machine]
 system = 'android'

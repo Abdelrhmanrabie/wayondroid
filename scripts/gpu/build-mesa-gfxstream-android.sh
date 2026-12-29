@@ -97,7 +97,9 @@ pkg_config_libdir = '$PC_DIR'
 c_args = ['-Wno-error=nonnull', '-DANDROID=1']
 cpp_args = ['-Wno-error=nonnull', '-DANDROID=1']
 # The guest has no libc++_shared
-cpp_link_args = ['-static-libstdc++']
+# 16 KB page size, same reason as the gfxstream backend
+cpp_link_args = ['-static-libstdc++', '-Wl,-z,max-page-size=16384']
+c_link_args = ['-Wl,-z,max-page-size=16384']
 
 [host_machine]
 system = 'android'
