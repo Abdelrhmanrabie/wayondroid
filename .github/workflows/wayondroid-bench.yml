@@ -275,3 +275,115 @@ jobs:
           path: ${{ github.workspace }}/${{ env.VROM_A10 }}
           archive: false
           if-no-files-found: error
+
+  # Android 10 with the GPU path the 20 build has: the same 20220723 pair, plus
+  # ANGLE lifted out of the LineageOS 20 vendor image into 17.1's vendor
+  # partition. 17.1 ships SwiftShader's EGL and Mesa's GLES and no ANGLE, so
+  # without this its GL is software; with it, ro.hardware.egl=angle picks
+  # libEGL_angle.so, ANGLE runs on Vulkan, and Vulkan is the gfxstream HAL the
+  # engine injects as /vendor/lib64/hw/vulkan.gfxstream.so.
+  #
+  # Measured here first, not assumed: ANGLE's only DT_NEEDED are
+  # libGLESv2_angle.so, liblog.so, libm.so, libnativewindow.so, libc.so and
+  # libdl.so - all of them in 17.1's /system/lib64 (libvulkan.so too). Nothing
+  # vendor-side has to come along. Space was the problem: the 17.1 vendor image
+  # has 2.4 MB free and ANGLE is 8.7 MB, so the two GLES libraries ANGLE
+  # replaces are removed from it first. That sequence was run against a copy of
+  # the image here, and the dumped-back libGLESv2_angle.so hashed identical.
+  #
+  # This ROM needs GPU acceleration ON: with it off there is no Vulkan ICD in the
+  # image for ANGLE to run on.
+  rom-a10-gpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      VROM_A10G: waydroid-lineage17.1-angle.vrom
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: The 17.1 pair and the 20 vendor image ANGLE comes from
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs binutils
+          mkdir -p images-a10g ang20
+          fetch() {
+            name="$1"; url="$2"; want="$3"; dir="$4"
+            echo "$name <- $url"
+            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$dir/$name.zip" "$url"
+            got=$(sha256sum "$dir/$name.zip" | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "ERROR: $name.zip sha256 $got, expected $want" >&2
+              exit 1
+            fi
+            unzip -tq "$dir/$name.zip"
+            unzip -oq "$dir/$name.zip" -d "$dir"
+            rm -f "$dir/$name.zip"
+            if [ ! -s "$dir/$name.img" ]; then
+              found=$(find "$dir" -maxdepth 1 -name '*.img' ! -name 'system.img' ! -name 'vendor.img' | head -2)
+              if [ "$(echo "$found" | grep -c .)" = "1" ]; then mv "$found" "$dir/$name.img"; fi
+            fi
+            test -s "$dir/$name.img" || { echo "ERROR: $name.img missing" >&2; exit 1; }
+          }
+          fetch system \
+            "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-17.1-20220723-VANILLA-waydroid_arm64-system.zip/download" \
+            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91" images-a10g
+          fetch vendor \
+            "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-17.1-20220723-MAINLINE-waydroid_arm64-vendor.zip/download" \
+            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10g
+          fetch vendor20 \
+            "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64_only/lineage-20.0-20261022-MAINLINE-waydroid_arm64_only-vendor.zip/download" \
+            "b634f6376cd20accfa835a78381e16f076057f8ca9a538a17282f25af04b44cc" ang20
+          ls -l images-a10g ang20
+
+      - name: Lift ANGLE into the 17.1 vendor image
+        run: |
+          set -euo pipefail
+          V=images-a10g/vendor.img
+          for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
+            rm -f "ang20/$f"
+            debugfs -R "dump /lib64/egl/$f ang20/$f" ang20/vendor.img
+            test -s "ang20/$f" || { echo "ERROR: $f not in the 20 vendor image" >&2; exit 1; }
+          done
+          readelf -d ang20/libEGL_angle.so ang20/libGLESv2_angle.so | grep NEEDED || true
+          # ANGLE replaces these two; removing them is what makes room for it.
+          for old in libGLESv2_swiftshader.so libGLES_mesa.so; do
+            debugfs -w -R "rm /lib64/egl/$old" "$V" >/dev/null 2>&1 || true
+          done
+          for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
+            debugfs -w -R "write ang20/$f /lib64/egl/$f" "$V"
+            debugfs -w -R "sif /lib64/egl/$f mode 0100644" "$V" >/dev/null
+            debugfs -w -R "sif /lib64/egl/$f uid 0" "$V" >/dev/null
+            debugfs -w -R "sif /lib64/egl/$f gid 2000" "$V" >/dev/null
+          done
+          debugfs -R "ls -l /lib64/egl" "$V"
+          # Read it back: what the image carries must be what was lifted.
+          for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
+            rm -f "check-$f"
+            debugfs -R "dump /lib64/egl/$f check-$f" "$V"
+            a=$(sha256sum "ang20/$f" | cut -d' ' -f1)
+            b=$(sha256sum "check-$f" | cut -d' ' -f1)
+            echo "$f $a $b"
+            [ "$a" = "$b" ] || { echo "ERROR: $f did not survive the write" >&2; exit 1; }
+          done
+
+      - name: Pack the Android 10 ANGLE .vrom
+        run: |
+          set -euo pipefail
+          python3 rom/package_vrom.py images-a10g "$VROM_A10G" \
+            --kind waydroid \
+            --name "Waydroid LineageOS 17.1 ANGLE" \
+            --android-version 10 \
+            --api-level 29 \
+            --description "LineageOS 17.1 (Android 10) with ANGLE lifted from the LineageOS 20 image; needs GPU acceleration on"
+          test -s "$VROM_A10G"
+          ls -l "$VROM_A10G"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wayondroid-lineage17.1-angle
+          path: ${{ github.workspace }}/${{ env.VROM_A10G }}
+          archive: false
+          if-no-files-found: error
