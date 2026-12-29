@@ -604,8 +604,18 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // libEGL_<ro.hardware.egl>.so from the vendor partition. LineageOS 20 ships
     // ANGLE; Waydroid's 17.1 images ship SwiftShader's EGL and Mesa's GLES and
     // no ANGLE at all, so "angle" there means no EGL and no GL.
+    // Which one first depends on whether the GPU path is in use. With it, ANGLE
+    // on gfxstream-vk is both the fast path and the only correct one: its windows
+    // get host ColorBuffers, with no surface insets to mishandle. Without it,
+    // ANGLE runs on lavapipe and pays GLES -> Vulkan -> CPU for every draw, and
+    // shears every surface that has insets, which is most system dialogs; the
+    // image's own Mesa draws those correctly and is the faster software path
+    // (waydroid/android_hardware_waydroid behaviour, mirrored here).
+    const std::vector<const char*> egl_order =
+        o.gpu ? std::vector<const char*>{"angle", "swiftshader", "mesa"}
+              : std::vector<const char*>{"mesa", "swiftshader", "angle"};
     std::string egl_driver;
-    for (const char* candidate : {"angle", "swiftshader", "mesa"}) {
+    for (const char* candidate : egl_order) {
         const std::string name = std::string("libEGL_") + candidate + ".so";
         if (is_regular_file(R + "/vendor/lib64/egl/" + name) || is_regular_file(R + "/system/lib64/egl/" + name)) {
             egl_driver = candidate;

@@ -289,3 +289,18 @@ Two rules keep this from breaking anything else:
 
 The stamp that skips a re-stage carries a version (`v2:`), so a directory staged
 by an older build is redone instead of reused.
+
+## Graphics driver choice, and where it comes from
+
+With the GPU on, the guest's EGL is ANGLE on gfxstream-vk: it is the fast path
+and the only one that renders surfaces with insets correctly, because its windows
+get host ColorBuffers. With the GPU off, ANGLE would run on lavapipe - a
+GLES -> Vulkan -> CPU round trip per draw, and sheared system dialogs - so the
+software path prefers the image's own Mesa llvmpipe when it ships
+`libEGL_mesa.so` (LineageOS 20 does; the Android 10 images do not, and keep
+SwiftShader). `logs/gpu.txt` records which driver was picked and why.
+
+The gfxstream patch series in `deps/gfxstream-patches/gfxstream/` carries
+`05-r8-unorm-fallback.patch`: Mali does not take R8 as a colourbuffer format, so
+the host emulates an R8_UNORM colourbuffer with an RGBA8 image and packs the
+readback. It applies cleanly to the pinned gfxstream commit.
