@@ -837,8 +837,10 @@ void Instance::capture_guest_diagnostics(const std::string& reason) {
         std::string why = lc.error.empty() ? std::string() : "error: " + lc.error + "\n";
         if (lc.timed_out) why += "the guest did not answer within 15 s\n";
         write_file(logcat_path, "no logcat output\n" + why);
-        status += "logcat: EMPTY" + (lc.timed_out ? " (timed out)" : "") +
-                  (lc.error.empty() ? "" : " (" + lc.error + ")") + "\n";
+        std::string note = "logcat: EMPTY";
+        if (lc.timed_out) note += " (timed out)";
+        if (!lc.error.empty()) note += " (" + lc.error + ")";
+        status += note + "\n";
     }
 
     // A native crash writes a tombstone into the guest's /data, which is this
