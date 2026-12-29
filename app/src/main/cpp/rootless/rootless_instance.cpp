@@ -84,8 +84,21 @@ pid_t spawn(const std::vector<std::string>& argv, const std::string& cwd, const 
     close_other_fds();
     if (chdir(cwd.c_str()) != 0) _exit(126);
     auto args = cstrings(argv);
+    // A variable we set for the child wins: the loader reads the first match, so
+    // an inherited LD_LIBRARY_PATH would silently shadow the one we pass.
+    auto shadowed = [&extra_env](const char* entry) {
+        const std::string kv(entry);
+        const size_t eq = kv.find('=');
+        if (eq == std::string::npos) return false;
+        for (const auto& extra : extra_env) {
+            if (extra.compare(0, eq + 1, kv, 0, eq + 1) == 0) return true;
+        }
+        return false;
+    };
     std::vector<char*> env;
-    for (char** e = environ; e && *e; ++e) env.push_back(*e);
+    for (char** e = environ; e && *e; ++e) {
+        if (!shadowed(*e)) env.push_back(*e);
+    }
     for (const auto& kv : extra_env) env.push_back(const_cast<char*>(kv.c_str()));
     env.push_back(nullptr);
     execve(args[0], args.data(), env.data());
@@ -310,6 +323,68 @@ bool Instance::start(std::string* error) {
     return true;
 }
 
+// Loads the staged libraries in a child process, dependencies first, and then
+// the driver - the same order kumquat's loader will see. Done in a child so the
+// vendor libraries never end up in this long-lived process's global scope, and
+// so a driver that aborts on load takes only the child with it.
+std::string probe_staged_driver(const std::string& dir, const std::string& driver) {
+    int fds[2];
+    if (pipe(fds) != 0) return std::string("probe: pipe: ") + strerror(errno);
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return std::string("probe: fork: ") + strerror(errno);
+    }
+    if (pid == 0) {
+        close(fds[0]);
+        std::string result;
+        std::vector<std::string> pending;
+        if (DIR* d = opendir(dir.c_str())) {
+            while (dirent* e = readdir(d)) {
+                const std::string name = e->d_name;
+                if (name.size() > 3 && name.compare(name.size() - 3, 3, ".so") == 0 && dir + "/" + name != driver)
+                    pending.push_back(dir + "/" + name);
+            }
+            closedir(d);
+        }
+        for (bool progress = true; progress && !pending.empty();) {
+            progress = false;
+            for (size_t i = 0; i < pending.size();) {
+                if (dlopen(pending[i].c_str(), RTLD_NOW | RTLD_GLOBAL)) {
+                    pending.erase(pending.begin() + (long)i);
+                    progress = true;
+                } else {
+                    ++i;
+                }
+            }
+        }
+        if (!pending.empty()) {
+            result = "probe: cannot load " + pending.front().substr(dir.size() + 1);
+        } else if (void* h = dlopen(driver.c_str(), RTLD_NOW)) {
+            result = "probe: loads";
+            dlclose(h);
+        } else {
+            const char* err = dlerror();
+            result = std::string("probe: does not load: ") + (err ? err : "unknown");
+        }
+        result += "\n";
+        ssize_t ignored = write(fds[1], result.data(), result.size());
+        (void)ignored;
+        _exit(0);
+    }
+    close(fds[1]);
+    std::string out;
+    char buf[256];
+    for (ssize_t n = 0; (n = read(fds[0], buf, sizeof buf)) > 0;) out.append(buf, (size_t)n);
+    close(fds[0]);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    if (out.empty()) return "probe: the loader child died before reporting";
+    if (!out.empty() && out.back() == '\n') out.pop_back();
+    return out;
+}
+
 bool Instance::launch_services(std::string* error) {
     const std::string lib = cfg_.lib_dir + "/";
     const std::string& W = layout_.work;
@@ -330,24 +405,22 @@ bool Instance::launch_services(std::string* error) {
         // Vulkan-less kumquat and a SurfaceFlinger crash loop.
         std::string note = "staged " + std::to_string(stage.files) + " file(s) into " + staged + "\n";
         if (!stage.source.empty()) note += "source: " + stage.source + "\n";
+        for (const auto& name : stage.names) note += "  " + name + "\n";
         if (!stage.error.empty()) note += "stage error: " + stage.error + "\n";
         if (driver.empty()) {
             note += "no Vulkan driver; kumquat will try the platform loader\n";
         } else {
             note += "driver: " + driver + "\n";
-            if (void* probe = dlopen(driver.c_str(), RTLD_NOW)) {
-                note += "probe: loads\n";
-                dlclose(probe);
-            } else {
-                const char* err = dlerror();
-                note += std::string("probe: does not load: ") + (err ? err : "unknown") + "\n";
-            }
+            note += probe_staged_driver(staged, driver) + "\n";
         }
         std::vector<std::string> kumquat_env;
         if (!driver.empty()) kumquat_env.push_back("ANDROID_EMU_VK_LOADER_PATH=" + driver);
         // A driver loaded from a private copy needs its own vendor dependencies
         // from that copy: the app's namespace cannot see /vendor/lib64, and the
-        // linker does not look in the library's own directory.
+        // linker does not look in the library's own directory. The directory
+        // holds vendor libraries only - anything the platform provides is left
+        // out of the staging - so putting it on the path cannot change how the
+        // platform's own libraries resolve.
         if (stage.files > 0) kumquat_env.push_back("LD_LIBRARY_PATH=" + staged);
         kumquat_pid_ = spawn({lib + "libvine_kumquat.so", "kumquat-gpu-0", "vine-gralloc",
                               vine::display::gpu_ahb_socket(layout_.vinefb)}, layout_.run,

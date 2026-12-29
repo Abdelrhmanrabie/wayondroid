@@ -220,14 +220,19 @@ VulkanStage stage_vendor_vulkan(const std::string& dst_dir, const std::vector<st
     const std::string stamp_path = dst_dir + "/.stamp";
     std::string stamp;
     if (stat(driver.c_str(), &st) == 0) {
-        char want[128];
-        snprintf(want, sizeof(want), "%lld:%lld", (long long)st.st_size, (long long)st.st_mtime);
+        char want[160];
+        // v2: the first staging rule copied platform libraries too, so a
+        // directory stamped by it has to be redone rather than reused.
+        snprintf(want, sizeof(want), "v2:%lld:%lld", (long long)st.st_size, (long long)st.st_mtime);
         if (read_file(stamp_path, &stamp) && stamp == want) {
             const std::string name = driver.substr(driver.rfind('/') + 1);
             const std::string copy = dst_dir + "/" + name;
             if (exists(copy)) {
                 result.driver = copy;
-                for (const std::string& n : list_dir(dst_dir, nullptr, ".so")) result.files++;
+                for (const std::string& n : list_dir(dst_dir, nullptr, ".so")) {
+                    result.names.push_back(n);
+                    result.files++;
+                }
                 return result;
             }
         }
@@ -236,11 +241,30 @@ VulkanStage stage_vendor_vulkan(const std::string& dst_dir, const std::vector<st
     // Copy the driver and everything it declares, resolving each name in the
     // places a vendor library may live.
     std::vector<std::string> pending{driver};
-    std::vector<std::string> dirs{"/vendor/lib64", "/vendor/lib64/hw", "/odr/lib64", "/system/lib64"};
+    // Where a vendor library may live. /system/lib64 is deliberately absent:
+    // those are the platform's own libraries, already on the default search path
+    // of every process we spawn, and staging a copy of one shadows the real
+    // thing - the platform's liblog then binds to the app's libc++_shared.so and
+    // dies on a symbol only the platform libc++ has (__hash_memory).
+    std::vector<std::string> dirs{"/vendor/lib64", "/vendor/lib64/hw", "/vendor/lib64/egl",
+                                  "/odm/lib64",    "/odm/lib64/hw",    "/odm/lib64/egl"};
     for (const std::string& extra : search_dirs) {
         if (!extra.empty()) dirs.push_back(extra);
     }
     if (!from_vendor) dirs.insert(dirs.begin(), kShellStagedVulkanDir);
+
+    // Anything the platform provides, or that already sits on the default search
+    // path of every process we spawn (the app's own lib dir), is left alone: the
+    // loader finds it without a copy, and a copy is what shadows the real thing.
+    auto provided = [&search_dirs](const std::string& dep) {
+        for (const char* dir : {"/system/lib64", "/system/lib64/hw", "/system/lib64/vndk-sp"}) {
+            if (exists(std::string(dir) + "/" + dep)) return true;
+        }
+        for (const std::string& dir : search_dirs) {
+            if (!dir.empty() && exists(dir + "/" + dep)) return true;
+        }
+        return false;
+    };
 
     std::vector<std::string> seen;
     int copied = 0;
@@ -255,9 +279,17 @@ VulkanStage stage_vendor_vulkan(const std::string& dst_dir, const std::vector<st
             continue;
         }
         ++copied;
+        result.names.push_back(name);
         for (const std::string& dep : elf_needed(src)) {
             if (std::find(seen.begin(), seen.end(), dep) != seen.end()) continue;
             if (exists(dst_dir + "/" + dep)) {
+                seen.push_back(dep);
+                continue;
+            }
+            // The platform provides it, or it already sits on the default search
+            // path of every process we spawn (the app's own lib dir): either way
+            // the loader finds it without a copy, and a copy is what shadows.
+            if (provided(dep)) {
                 seen.push_back(dep);
                 continue;
             }
@@ -275,8 +307,8 @@ VulkanStage stage_vendor_vulkan(const std::string& dst_dir, const std::vector<st
     result.files = copied;
     result.driver = dst_dir + "/" + driver.substr(driver.rfind('/') + 1);
     if (copied > 0 && stat(driver.c_str(), &st) == 0) {
-        char want[128];
-        snprintf(want, sizeof(want), "%lld:%lld", (long long)st.st_size, (long long)st.st_mtime);
+        char want[160];
+        snprintf(want, sizeof(want), "v2:%lld:%lld", (long long)st.st_size, (long long)st.st_mtime);
         if (FILE* f = fopen(stamp_path.c_str(), "w")) {
             fputs(want, f);
             fclose(f);

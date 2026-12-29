@@ -267,3 +267,25 @@ does it. Keep a snapshot only while iterating often.
 - FUSE storage: `/dev/fuse` cannot be mounted rootless. Probably a ROM patch.
 - 16 KB page kernels: the guest's 4 KB-aligned ELFs will not load.
 - Memory: a booted Android 13 needs roughly 1.5–2 GB.
+
+## Vulkan driver staging (GPU acceleration on)
+
+The app cannot read `/vendor`, and kumquat runs with the app's namespace, so the
+vendor Vulkan ICD is copied into the instance's `rootless/vkicd` and kumquat is
+given `ANDROID_EMU_VK_LOADER_PATH` plus that directory on `LD_LIBRARY_PATH`.
+`vulkan-driver.txt` records what was staged, from where, and whether the driver
+loads in a child process that preloads the staged libraries first.
+
+Two rules keep this from breaking anything else:
+
+- **Only vendor libraries are staged.** Anything in `/system/lib64` (or in the
+  app's own lib dir, which is already on every spawned process's default path) is
+  never copied. A staged copy shadows the real thing: the platform's `liblog.so`
+  then binds to the app's `libc++_shared.so` and dies on `__hash_memory`, which
+  only the platform libc++ has. That failure took the whole 13 instance down.
+- **The search covers the places a vendor library actually lives**:
+  `/vendor/lib64{,/hw,/egl}` and `/odm/lib64{,/hw,/egl}`. Mali's
+  `vulkan.mali.so` needs `libGLES_mali.so`, which is only in the egl directory.
+
+The stamp that skips a re-stage carries a version (`v2:`), so a directory staged
+by an older build is redone instead of reused.
