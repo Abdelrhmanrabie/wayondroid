@@ -8,7 +8,7 @@ name: wayondroid bench
 
 on:
   push:
-    branches: [wayondroid-bench]
+    branches: [gpu-fix, wayondroid-bench]
   workflow_dispatch:
 
 jobs:
