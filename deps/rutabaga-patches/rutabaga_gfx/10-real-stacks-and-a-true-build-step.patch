@@ -1,0 +1,284 @@
+From: tawc
+Origin: own
+
+Report the build step that was actually entered, and get a real stack out of
+the thread that is stuck.
+
+Two problems with the previous round, both fixed here.
+
+The watchdog read a step counter that only the kumquat crate wrote, so when
+the gfxstream backend entered stream_renderer_init the counter still said 2
+and the log pointed at the wrong place. There is now one counter, in
+rutabaga_gfx, written by both crates (set_build_stage) and read by the
+watchdog, so "last step" means the last step entered anywhere.
+
+The stack dump assumed libutils exports dump_backtrace_to_file; on the phone
+it does not, so the dump printed "cannot unwind" and nothing else. The dump
+now has two paths:
+
+  1. libutils' dump_backtrace_to_file, still tried first, because it resolves
+     symbol names itself;
+  2. otherwise a SIGUSR1 into each thread of the process (tgkill), whose
+     handler walks the frames with _Unwind_Backtrace and _Unwind_GetIP - the
+     unwinder the compiler already links, no platform C++ library - recording
+     raw program counters into lock-free atomics, which the watchdog then
+     prints next to /proc/self/maps so the addresses can be resolved against
+     the library offline.
+
+Both paths are used for every tid in /proc/self/task, and every way they can
+fail (no libutils, no symbol, no stderr, a thread that does not answer within
+2 s) is its own log line.
+
+diff --git a/kumquat/server/src/kumquat.rs b/kumquat/server/src/kumquat.rs
+index c7233c5..d96740b 100644
+--- a/kumquat/server/src/kumquat.rs
++++ b/kumquat/server/src/kumquat.rs
+@@ -27,51 +27,141 @@ use crate::kumquat_gpu::KumquatGpu;
+ use crate::kumquat_gpu::KumquatGpuConnection;
+ use crate::kumquat_gpu::KumquatGpuResult;
+ 
+-// tawc-fork: a renderer build that never returns has to say where it is. This
+-// unwinds every thread of this process through libutils - the unwinder debuggerd
+-// uses - and writes the stacks into the log. Every way it can fail is its own
+-// line, because a dump that silently does nothing is worse than none.
++// tawc-fork: a renderer build that never returns has to say where it is. Two
++// ways, in order: libutils' unwinder if this build has one, and otherwise a
++// SIGUSR1 into the blocked thread whose handler walks the frames with the
++// unwinder the compiler already links (_Unwind_Backtrace), printing raw program
++// counters next to /proc/self/maps so they can be resolved against the library.
++// Every way it can fail is its own line: a dump that silently does nothing is
++// worse than none.
++static DUMP_PCS: [std::sync::atomic::AtomicUsize; 96] =
++    [const { std::sync::atomic::AtomicUsize::new(0) }; 96];
++static DUMP_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++static DUMP_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++extern "C" {
++    fn _Unwind_Backtrace(
++        trace: extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> libc::c_int,
++        arg: *mut std::ffi::c_void,
++    ) -> libc::c_int;
++    fn _Unwind_GetIP(ctx: *mut std::ffi::c_void) -> usize;
++}
++
++extern "C" fn collect_frame(ctx: *mut std::ffi::c_void, _arg: *mut std::ffi::c_void) -> libc::c_int {
++    let n = DUMP_COUNT.load(std::sync::atomic::Ordering::Relaxed);
++    if n < DUMP_PCS.len() {
++        let ip = unsafe { _Unwind_GetIP(ctx) };
++        DUMP_PCS[n].store(ip, std::sync::atomic::Ordering::Relaxed);
++        DUMP_COUNT.store(n + 1, std::sync::atomic::Ordering::Relaxed);
++    }
++    0 // _URC_NO_REASON: keep walking
++}
++
++extern "C" fn on_dump_signal(_sig: libc::c_int) {
++    // Async-signal-safe on purpose: atomics and the unwinder, no allocation.
++    DUMP_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
++    DUMP_READY.store(false, std::sync::atomic::Ordering::Relaxed);
++    unsafe { _Unwind_Backtrace(collect_frame, std::ptr::null_mut()) };
++    DUMP_READY.store(true, std::sync::atomic::Ordering::Release);
++}
++
++fn install_dump_handler() {
++    unsafe {
++        let mut sa: libc::sigaction = std::mem::zeroed();
++        sa.sa_sigaction = on_dump_signal as usize;
++        sa.sa_flags = libc::SA_RESTART;
++        libc::sigemptyset(&mut sa.sa_mask);
++        libc::sigaction(libc::SIGUSR1, &sa, std::ptr::null_mut());
++    }
++}
++
++/// Unwinds one thread of this process and prints what it finds.
++fn dump_one_thread(tid: libc::pid_t) {
++    DUMP_READY.store(false, std::sync::atomic::Ordering::Relaxed);
++    let sent = unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, libc::SIGUSR1) };
++    if sent != 0 {
++        eprintln!(
++            "kumquat: --- thread {}: could not be signalled ({})",
++            tid,
++            std::io::Error::last_os_error()
++        );
++        return;
++    }
++    let mut waited = 0;
++    while !DUMP_READY.load(std::sync::atomic::Ordering::Acquire) && waited < 400 {
++        std::thread::sleep(Duration::from_millis(5));
++        waited += 1;
++    }
++    if !DUMP_READY.load(std::sync::atomic::Ordering::Acquire) {
++        eprintln!("kumquat: --- thread {}: no stack within 2 s", tid);
++        return;
++    }
++    let n = DUMP_COUNT.load(std::sync::atomic::Ordering::Relaxed);
++    eprintln!("kumquat: --- thread {}: {} frame(s)", tid, n);
++    for i in 0..n {
++        let pc = DUMP_PCS[i].load(std::sync::atomic::Ordering::Relaxed);
++        eprintln!("kumquat:   #{:02} pc 0x{:x}", i, pc);
++    }
++}
++
+ fn dump_all_thread_stacks(tag: &str) {
+     eprintln!("kumquat: {}: native stacks of every thread follow", tag);
++    install_dump_handler();
++
++    // First choice: libutils' unwinder, which resolves names itself.
+     let lib = unsafe { libc::dlopen(c"libutils.so".as_ptr(), libc::RTLD_NOW) };
+     if lib.is_null() {
+-        eprintln!("kumquat: no libutils.so, cannot unwind");
+-        return;
+-    }
+-    let sym = unsafe { libc::dlsym(lib, c"dump_backtrace_to_file".as_ptr()) };
+-    if sym.is_null() {
+-        eprintln!("kumquat: libutils.so has no dump_backtrace_to_file, cannot unwind");
++        eprintln!("kumquat: no libutils.so, falling back to the in-process unwinder");
++    } else {
++        let sym = unsafe { libc::dlsym(lib, c"dump_backtrace_to_file".as_ptr()) };
++        if sym.is_null() {
++            eprintln!("kumquat: libutils.so has no dump_backtrace_to_file, falling back");
++        } else {
++            let dump: unsafe extern "C" fn(libc::pid_t, libc::c_int) = unsafe { std::mem::transmute(sym) };
++            let fd = unsafe { libc::dup(2) };
++            if fd >= 0 {
++                for tid in thread_ids() {
++                    eprintln!("kumquat: --- thread {} ---", tid);
++                    unsafe { dump(tid, fd) };
++                }
++                unsafe { libc::close(fd) };
++                unsafe { libc::dlclose(lib) };
++                eprintln!("kumquat: stacks done");
++                return;
++            }
++            eprintln!("kumquat: cannot duplicate stderr, falling back");
++        }
+         unsafe { libc::dlclose(lib) };
+-        return;
+     }
+-    let dump: unsafe extern "C" fn(libc::pid_t, libc::c_int) = unsafe { std::mem::transmute(sym) };
+-    let fd = unsafe { libc::dup(2) };
+-    if fd < 0 {
+-        eprintln!("kumquat: cannot duplicate stderr for the stack dump");
+-        unsafe { libc::dlclose(lib) };
+-        return;
++
++    // Second: raw program counters, and the maps to resolve them against.
++    for tid in thread_ids() {
++        dump_one_thread(tid);
+     }
+-    let mut tids: Vec<i32> = Vec::new();
++    if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
++        eprintln!("kumquat: --- /proc/self/maps ---");
++        for line in maps.lines() {
++            eprintln!("kumquat: {}", line);
++        }
++    } else {
++        eprintln!("kumquat: /proc/self/maps is not readable");
++    }
++    eprintln!("kumquat: stacks done");
++}
++
++fn thread_ids() -> Vec<libc::pid_t> {
++    let mut tids: Vec<libc::pid_t> = Vec::new();
+     if let Ok(entries) = std::fs::read_dir("/proc/self/task") {
+         for entry in entries.flatten() {
+             if let Some(name) = entry.file_name().to_str() {
+-                if let Ok(tid) = name.parse::<i32>() {
++                if let Ok(tid) = name.parse::<libc::pid_t>() {
+                     tids.push(tid);
+                 }
+             }
+         }
+     }
+     tids.sort_unstable();
+-    eprintln!("kumquat: {} thread(s) in this process", tids.len());
+-    for tid in tids {
+-        eprintln!("kumquat: --- thread {} ---", tid);
+-        unsafe { dump(tid, fd) };
+-    }
+-    unsafe {
+-        libc::close(fd);
+-        libc::dlclose(lib);
+-    }
+-    eprintln!("kumquat: stacks done");
++    tids
+ }
+ 
+ enum KumquatConnection {
+@@ -275,7 +365,7 @@ impl Kumquat {
+                                             eprintln!(
+                                                 "kumquat: renderer still building ({} ms), last step {}",
+                                                 elapsed,
+-                                                crate::kumquat_gpu::build_stage()
++                                                rutabaga_gfx::build_stage()
+                                             );
+                                             if !dumped_20 && elapsed >= 20_000 {
+                                                 dumped_20 = true;
+@@ -289,7 +379,7 @@ impl Kumquat {
+                                                 eprintln!(
+                                                     "kumquat: renderer build exceeded {} ms at step {}; closing this client so the guest fails instead of waiting",
+                                                     timeout_ms,
+-                                                    crate::kumquat_gpu::build_stage()
++                                                    rutabaga_gfx::build_stage()
+                                                 );
+                                                 unsafe { libc::shutdown(client_fd, libc::SHUT_RDWR) };
+                                                 return;
+diff --git a/kumquat/server/src/kumquat_gpu/mod.rs b/kumquat/server/src/kumquat_gpu/mod.rs
+index ca35748..7f09a2c 100644
+--- a/kumquat/server/src/kumquat_gpu/mod.rs
++++ b/kumquat/server/src/kumquat_gpu/mod.rs
+@@ -73,13 +73,10 @@ static BUILD_STAGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32:
+ 
+ pub fn build_step(n: u32, what: &str) {
+     BUILD_STAGE.store(n, std::sync::atomic::Ordering::Relaxed);
++    rutabaga_gfx::set_build_stage(n);
+     eprintln!("kumquat: renderer build step {}: {}", n, what);
+ }
+ 
+-pub fn build_stage() -> u32 {
+-    BUILD_STAGE.load(std::sync::atomic::Ordering::Relaxed)
+-}
+-
+ pub struct KumquatGpuConnection {
+     stream: KumquatStream,
+ }
+diff --git a/src/gfxstream.rs b/src/gfxstream.rs
+index ed6e4b6..6ac95d7 100644
+--- a/src/gfxstream.rs
++++ b/src/gfxstream.rs
+@@ -518,6 +518,7 @@ impl Gfxstream {
+         // physical device, device) plus the renderer's own setup, and it is where
+         // a build that never returns is stuck. Bracket it.
+         let init_started = std::time::Instant::now();
++        crate::set_build_stage(3);
+         eprintln!("kumquat: renderer build step 3: stream_renderer_init entering (Vulkan instance, device, gfxstream renderer)");
+         // TODO(b/315870313): Add safety comment
+         #[allow(clippy::undocumented_unsafe_blocks)]
+@@ -527,6 +528,7 @@ impl Gfxstream {
+                 stream_renderer_params.len() as u64,
+             )
+         };
++        crate::set_build_stage(4);
+         eprintln!(
+             "kumquat: renderer build step 3: stream_renderer_init returned {} in {} ms",
+             init_ret,
+diff --git a/src/lib.rs b/src/lib.rs
+index 06267c5..2bb96c3 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -54,3 +54,16 @@ pub use crate::rutabaga_gralloc::RutabagaGralloc;
+ pub use crate::rutabaga_gralloc::RutabagaGrallocBackendFlags;
+ pub use crate::rutabaga_gralloc::RutabagaGrallocFlags;
+ pub use crate::rutabaga_utils::*;
++
++// tawc-fork: which step of the host renderer build we are on, shared by the
++// gfxstream backend and the kumquat server so a watchdog reports the step that
++// was actually entered rather than a stale copy of it.
++static BUILD_STAGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++pub fn set_build_stage(n: u32) {
++    BUILD_STAGE.store(n, std::sync::atomic::Ordering::Relaxed);
++}
++
++pub fn build_stage() -> u32 {
++    BUILD_STAGE.load(std::sync::atomic::Ordering::Relaxed)
++}

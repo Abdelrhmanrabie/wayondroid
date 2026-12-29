@@ -1,0 +1,98 @@
+From: tawc
+Origin: own
+
+Name every step of the host renderer build inside gfxstream, including the
+renderer selection and the frame-buffer wait, because that is where the
+hang lives.
+
+The guest's SurfaceFlinger waits in recvmsg for a reply from vine_kumquat,
+and vine_kumquat sits inside stream_renderer_init, which never returns.
+Everything that can block is in this one file:
+
+  - MaybeConfigureRenderer: unless ANDROID_EMU_RENDERER is set, the renderer
+    library is configured for swiftshader_indirect. This build ships no
+    SwiftShader, so that selection can only fail - and upstream never says
+    which renderer it picked. Both branches now print it.
+  - InitRenderer: vkDispatch, initLibrary (a dlopen), initRenderer entering
+    and its return value, each on its own line.
+  - GetRenderer: FrameBuffer::waitUntilInitialized has no timeout upstream,
+    so a renderer that failed to initialise reads as a hang rather than an
+    error. Entry and exit are logged, which is what tells those two apart.
+
+All of it goes to stderr, which is the GPU server's log file, so the lines
+sit next to the Rust steps that bracket the same call.
+
+diff --git a/host/virtio_gpu_gfxstream_renderer.cpp b/host/virtio_gpu_gfxstream_renderer.cpp
+index f66ebfc..cc09d2e 100644
+--- a/host/virtio_gpu_gfxstream_renderer.cpp
++++ b/host/virtio_gpu_gfxstream_renderer.cpp
+@@ -13,6 +13,7 @@
+ // limitations under the License.
+ 
+ extern "C" {
++#include <cstdio>
+ #include "gfxstream/virtio-gpu-gfxstream-renderer-unstable.h"
+ #include "gfxstream/virtio-gpu-gfxstream-renderer.h"
+ }  // extern "C"
+@@ -196,9 +197,17 @@ void MaybeConfigureRenderer(gfxstream::RenderLib& rendererLibrary) {
+         if (renderer == SELECTED_RENDERER_UNKNOWN) {
+             GFXSTREAM_FATAL("Unknown renderer specified in ANDROID_EMU_RENDERER envvar: ", s_renderer.c_str());
+         }
++        // tawc: say which renderer the library was configured for. This is the
++        // difference between rendering on the host's Vulkan and looking for a
++        // bundled SwiftShader that this build does not ship.
++        fprintf(stderr, "kumquat: gfxstream renderer from ANDROID_EMU_RENDERER=%s\n", s_renderer.c_str());
+         rendererLibrary.setRenderer(renderer);
+     } else {
+         // TODO: decouple from init and auto detect needed features in EmulationGl.
++        // tawc: with the variable unset this is what runs, and it is worth saying
++        // out loud: the library is then configured for a SwiftShader this build
++        // does not ship.
++        fprintf(stderr, "kumquat: ANDROID_EMU_RENDERER is unset: gfxstream selects swiftshader_indirect\n");
+         rendererLibrary.setRenderer(SELECTED_RENDERER_SWIFTSHADER_INDIRECT);
+     }
+ }
+@@ -210,12 +219,19 @@ RendererPtr InitRenderer(uint32_t displayWidth,
+     GFXSTREAM_DEBUG("Initializing renderer with width:%u height:%u renderer-flags:0x%x",
+                     displayWidth, displayHeight, rendererFlags);
+ 
++    fprintf(stderr, "kumquat: gfxstream InitRenderer: vkDispatch\n");
+     gfxstream::host::vk::vkDispatch(false /* don't use test ICD */);
+ 
++    fprintf(stderr, "kumquat: gfxstream InitRenderer: initLibrary entering (dlopen of the renderer library)\n");
+     static gfxstream::RenderLibPtr sRendererLibrary = gfxstream::initLibrary();
++    fprintf(stderr, "kumquat: gfxstream InitRenderer: initLibrary returned\n");
+     MaybeConfigureRenderer(*sRendererLibrary);
+ 
++    fprintf(stderr, "kumquat: gfxstream InitRenderer: initRenderer entering (%ux%u, flags 0x%x)\n",
++            displayWidth, displayHeight, rendererFlags);
+     RendererPtr renderer = sRendererLibrary->initRenderer(displayWidth, displayHeight, features, true);
++    fprintf(stderr, "kumquat: gfxstream InitRenderer: initRenderer returned %s\n",
++            renderer ? "a renderer" : "null");
+     if (!renderer) {
+         GFXSTREAM_ERROR("Failed to initialize renderer.");
+         return nullptr;
+@@ -315,7 +331,11 @@ RendererPtr GetRenderer(uint32_t displayWidth,
+         renderer = InitRenderer(displayWidth, displayHeight, rendererFlags, features);
+     }
+ 
++    // tawc: this wait has no timeout upstream, so a renderer that failed to
++    // initialise shows up as a hang here rather than as an error.
++    fprintf(stderr, "kumquat: gfxstream GetRenderer: waiting for the frame buffer\n");
+     FrameBuffer::waitUntilInitialized();
++    fprintf(stderr, "kumquat: gfxstream GetRenderer: frame buffer initialized\n");
+ 
+     return renderer;
+ }
+@@ -791,8 +811,11 @@ VG_EXPORT int stream_renderer_init(struct stream_renderer_param* stream_renderer
+ 
+     GFXSTREAM_TRACE_EVENT(GFXSTREAM_TRACE_STREAM_RENDERER_CATEGORY, "stream_renderer_init()");
+ 
++    fprintf(stderr, "kumquat: gfxstream stream_renderer_init: features parsed, creating the renderer\n");
+     auto renderer = GetRenderer(display_width, display_height, renderer_flags, features,
+                                 rendererInitializedExternally);
++    fprintf(stderr, "kumquat: gfxstream stream_renderer_init: GetRenderer returned %s\n",
++            renderer ? "a renderer" : "null");
+     if (!renderer) {
+         GFXSTREAM_ERROR("Failed to initialize Gfxstream renderer!");
+         return -EINVAL;

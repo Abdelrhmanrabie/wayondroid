@@ -161,6 +161,15 @@ fn main() {
         eprintln!("usage: vine_kumquat GPU_SOCKET GRALLOC_SOCKET [AHB_SOCKET]");
         std::process::exit(2);
     }
+    // gfxstream's renderer library configures itself for swiftshader_indirect
+    // unless ANDROID_EMU_RENDERER says otherwise, and this build ships no
+    // SwiftShader: the renderer then never initialises, and the frame-buffer
+    // wait inside stream_renderer_init never returns. "host" is the phone's own
+    // Vulkan - the driver the probe brings up in under a second.
+    if std::env::var_os("ANDROID_EMU_RENDERER").is_none() {
+        std::env::set_var("ANDROID_EMU_RENDERER", "host");
+        eprintln!("vine_kumquat: ANDROID_EMU_RENDERER was unset, using host");
+    }
     let socket = args[1].clone();
     let _ = kumquat_virtio::rutabaga_gfx::set_ahb_export_callback(ahb_export);
     let _ = std::fs::remove_file(&socket);

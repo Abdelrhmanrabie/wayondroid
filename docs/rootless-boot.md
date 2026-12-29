@@ -509,3 +509,44 @@ Read together, one run separates the three cases: the probe failing (the phone's
 driver cannot come up in this process), the probe passing while the build hangs
 (gfxstream's sequence, and the stack dump names where), or both passing (the
 guest, not the host).
+
+## The hang is inside stream_renderer_init, and gfxstream picks the wrong renderer
+
+The stack and the probe together narrowed it: the phone's Vulkan and EGL come up
+inside the app process in under a second (instance, "Mali-G68 MC4", api 1.3.278,
+a device, an EGL context), while the GPU server hangs inside
+`stream_renderer_init`. Reading that function explains how a working driver and a
+hang fit together:
+
+    stream_renderer_init -> GetRenderer -> InitRenderer
+        vkDispatch
+        gfxstream::initLibrary()            // a dlopen
+        MaybeConfigureRenderer(...)
+        sRendererLibrary->initRenderer(...) // the Vulkan/EGL renderer
+        FrameBuffer::waitUntilInitialized() // no timeout upstream
+
+`MaybeConfigureRenderer` reads `ANDROID_EMU_RENDERER` and, when it is unset,
+configures the library for `swiftshader_indirect`. This build ships no
+SwiftShader, so that selection can only fail - and `waitUntilInitialized` has no
+timeout, so a renderer that failed to initialise reads as a hang instead of an
+error. That is the shape of the failure we have been chasing.
+
+So the GPU server now sets `ANDROID_EMU_RENDERER=host` when the caller has not,
+which is the phone's own Vulkan. The gfxstream backend logs the selection either
+way (`06-name-each-step-of-the-host-renderer-build.patch`), and brackets
+`vkDispatch`, `initLibrary`, `initRenderer` with its return value, and the frame
+buffer wait, so if a later step hangs the log says which one.
+
+Two more corrections from the same round. The watchdog's "last step" was reading
+a counter that only the kumquat crate wrote, so it kept saying 2 while gfxstream
+was inside step 3; there is one counter in rutabaga_gfx now, written from both
+sides. And the stack dump assumed libutils exports `dump_backtrace_to_file`,
+which it does not on this device: the dump now falls back to a SIGUSR1 into each
+thread whose handler unwinds with `_Unwind_Backtrace`, printing raw program
+counters next to `/proc/self/maps`.
+
+The hwcomposer crash in the same run (`eglInitialize` failing, then a null
+dereference inside the guest's own `libEGL`) is downstream of this: the composer
+is the vendor image's `android.hardware.graphics.composer@2.1-service`, which we
+do not build, so it is not ours to guard - it goes away with a renderer that
+comes up.
