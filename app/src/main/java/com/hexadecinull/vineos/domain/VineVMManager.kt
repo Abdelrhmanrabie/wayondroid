@@ -3,6 +3,7 @@ package com.hexadecinull.vineos.domain
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.hexadecinull.vineos.BuildConfig
@@ -26,6 +27,7 @@ import com.hexadecinull.vineos.helper.SnapshotInfo
 import com.hexadecinull.vineos.helper.TouchPoint
 import com.hexadecinull.vineos.native.VineRuntime
 import com.hexadecinull.vineos.service.VineService
+import com.hexadecinull.vineos.shizuku.ShizukuManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class SnapshotEvent(val kind: String, val instanceId: String, val name: String, val ok: Boolean, val message: String)
 
@@ -59,6 +62,7 @@ class VineVMManager @Inject constructor(
     private val prefs: AppPreferences,
     private val provisioner: InstanceProvisioner,
     private val shortcutStore: AppShortcutStore,
+    private val shizuku: ShizukuManager,
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val statusFlows = ConcurrentHashMap<String, MutableStateFlow<VMStatus>>()
@@ -139,6 +143,15 @@ class VineVMManager @Inject constructor(
         val (screenW, screenH) = deviceScreenSize()
         val quality = instance.resolution?.let(GuestResolution::fromName) ?: prefs.guestResolution.first()
         val plan = DisplayPlanner.plan(screenW, screenH, prefs.screenFit.first(), quality)
+        // With GPU acceleration on, the engine stages the vendor Vulkan driver into
+        // the app's own directory before kumquat starts. It can only read /vendor
+        // when the device allows an app to; when it cannot, the shell Shizuku hosts
+        // stages the driver and its dependencies instead. A failure here leaves the
+        // GPU path exactly as it was, so it is not fatal.
+        if (prefs.gpuAcceleration.first()) {
+            val staged = withTimeoutOrNull(20_000) { shizuku.stageVulkanDriver().first() }
+            staged?.exceptionOrNull()?.let { Log.w("VineVM", "Vulkan driver staging: ${it.message}") }
+        }
         val reply = engine.request(
             "start",
             instance.id,

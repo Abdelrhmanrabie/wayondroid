@@ -20,7 +20,13 @@ class VineShizukuService : IVineShizukuService.Stub {
 
     override fun probeNamespaces(): String = nativeProbeNamespaces()
 
+    // Copies the vendor Vulkan driver into a directory the app can read, from the
+    // shell process: an app namespace cannot open /vendor/lib64 itself.
+    override fun stageVulkanDriver(): String = nativeStageVulkanDriver()
+
     private external fun nativeProbeNamespaces(): String
+
+    private external fun nativeStageVulkanDriver(): String
 
     companion object {
         init {

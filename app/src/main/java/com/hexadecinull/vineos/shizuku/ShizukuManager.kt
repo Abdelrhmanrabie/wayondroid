@@ -81,6 +81,41 @@ class ShizukuManager @Inject constructor(@ApplicationContext private val context
         awaitClose { }
     }
 
+    // Asks the shell process Shizuku hosts to copy the vendor Vulkan driver and
+    // the libraries it needs into /data/local/tmp/vkicd, which the app can read.
+    // The instance engine stages that copy into the app's own directory before
+    // kumquat starts; the app itself cannot open /vendor/lib64.
+    fun stageVulkanDriver(): Flow<Result<String>> = callbackFlow {
+        if (!_status.value.isRunning || !_status.value.isGranted) {
+            trySend(Result.failure(IllegalStateException("Shizuku is not connected or not granted")))
+            close()
+            return@callbackFlow
+        }
+        val args = Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, VineShizukuService::class.java.name))
+            .daemon(false)
+            .processNameSuffix("vk_stage")
+            .debuggable(BuildConfig.DEBUG)
+            .version(BuildConfig.VERSION_CODE)
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                val result = runCatching {
+                    IVineShizukuService.Stub.asInterface(binder).stageVulkanDriver()
+                }
+                trySend(result)
+                Shizuku.unbindUserService(args, this, true)
+                close()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) {}
+        }
+        runCatching { Shizuku.bindUserService(args, connection) }
+            .onFailure {
+                trySend(Result.failure(it))
+                close()
+            }
+        awaitClose { }
+    }
+
     private fun parseProbeResult(raw: String): NamespaceProbeResult {
         val fields = raw.split(";").associate {
             val (k, v) = it.split("=")

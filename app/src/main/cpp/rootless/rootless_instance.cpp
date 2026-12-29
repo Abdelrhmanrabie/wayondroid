@@ -1,4 +1,5 @@
 #include "rootless_instance.h"
+#include "vulkan_stage.h"
 #include "../utils/vine_utils.h"
 #include "../display/vinefb.h"
 
@@ -65,103 +66,6 @@ void redirect_stdio(int out_fd) {
 
 int open_log(const std::string& path, bool truncate) {
     return open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | (truncate ? O_TRUNC : 0), 0644);
-}
-
-bool has_so(const std::string& dir) {
-    DIR* d = opendir(dir.c_str());
-    if (!d) return false;
-    bool found = false;
-    while (dirent* e = readdir(d)) {
-        const std::string name = e->d_name;
-        if (name.size() > 3 && name.compare(name.size() - 3, 3, ".so") == 0) {
-            found = true;
-            break;
-        }
-    }
-    closedir(d);
-    return found;
-}
-
-// Copy a file the shell staged for us into a directory the app owns. The app
-// cannot open /vendor/lib64 itself, so the vendor Vulkan driver (and whatever
-// else is staged next to it) arrives through /data/local/tmp, which is
-// world-readable once the shell sets the mode.
-bool copy_file(const std::string& from, const std::string& to) {
-    FILE* in = fopen(from.c_str(), "rb");
-    if (!in) return false;
-    FILE* out = fopen(to.c_str(), "wb");
-    if (!out) {
-        fclose(in);
-        return false;
-    }
-    char buf[64 * 1024];
-    size_t n = 0;
-    bool ok = true;
-    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
-        if (fwrite(buf, 1, n, out) != n) {
-            ok = false;
-            break;
-        }
-    }
-    fclose(in);
-    if (fclose(out) != 0) ok = false;
-    if (ok) chmod(to.c_str(), 0644);
-    if (!ok) unlink(to.c_str());
-    return ok;
-}
-
-const char* const kStagedVulkan = "/data/local/tmp/vkicd";
-
-// Stages the shell's copy of the vendor Vulkan driver into `dir` once. Returns
-// how many files it copied.
-int stage_vendor_vulkan(const std::string& dir) {
-    if (has_so(dir)) return 0;
-    mkdir(dir.c_str(), 0755);
-    DIR* d = opendir(kStagedVulkan);
-    if (!d) return 0;
-    int copied = 0;
-    while (dirent* e = readdir(d)) {
-        const std::string name = e->d_name;
-        if (name == "." || name == "..") continue;
-        const std::string from = std::string(kStagedVulkan) + "/" + name;
-        struct stat st {};
-        if (stat(from.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > 256 * 1024 * 1024) continue;
-        if (copy_file(from, dir + "/" + name)) ++copied;
-    }
-    closedir(d);
-    return copied;
-}
-
-// The Vulkan driver the host renderer loads itself. Android's platform loader
-// does not hand out vkCreateInstance and the vkEnumerateInstance* globals
-// through dlsym, and an app namespace cannot open /vendor/lib64, so gfxstream
-// is given a driver library path directly: its own ANDROID_EMU_VK_LOADER_PATH
-// path dlopens that file and takes every entry point through the driver's
-// vk_icdGetInstanceProcAddr. A staged copy wins; the vendor path is next.
-std::string find_vulkan_driver(const std::string& staged_dir) {
-    for (const char* dir : {staged_dir.c_str(), "/vendor/lib64/hw", "/vendor/lib/hw"}) {
-        DIR* d = opendir(dir);
-        if (!d) continue;
-        std::vector<std::string> names;
-        while (dirent* e = readdir(d)) {
-            const std::string name = e->d_name;
-            if (name.rfind("vulkan", 0) == 0 && name.size() > 3 && name.compare(name.size() - 3, 3, ".so") == 0) {
-                names.push_back(name);
-            }
-        }
-        closedir(d);
-        std::sort(names.begin(), names.end());
-        // Mali first: this is the Dimensity/A-series case and the one worth
-        // preferring when a device ships more than one vendor driver.
-        std::stable_sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
-            return a.find("mali") != std::string::npos && b.find("mali") == std::string::npos;
-        });
-        for (const auto& name : names) {
-            const std::string path = std::string(dir) + "/" + name;
-            if (access(path.c_str(), R_OK) == 0) return path;
-        }
-    }
-    return std::string();
 }
 
 // A host process of the instance: dies with the helper. extra_env is
@@ -418,14 +322,16 @@ bool Instance::launch_services(std::string* error) {
     // The guest's GPU and gralloc service, its sockets in /run/user/1000
     if (cfg_.gpu) {
         const std::string staged = layout_.work + "/vkicd";
-        const int staged_files = stage_vendor_vulkan(staged);
-        const std::string driver = find_vulkan_driver(staged);
+        const VulkanStage stage = stage_vendor_vulkan(staged, {cfg_.lib_dir});
+        const std::string& driver = stage.driver;
         // Record what the renderer was given, and whether the library actually
         // loads here: a missing dependency shows up as dlerror() instead of a
         // Vulkan-less kumquat and a SurfaceFlinger crash loop.
-        std::string note = "staged " + std::to_string(staged_files) + " file(s) into " + staged + "\n";
+        std::string note = "staged " + std::to_string(stage.files) + " file(s) into " + staged + "\n";
+        if (!stage.source.empty()) note += "source: " + stage.source + "\n";
+        if (!stage.error.empty()) note += "stage error: " + stage.error + "\n";
         if (driver.empty()) {
-            note += "no Vulkan driver found; kumquat will try the platform loader\n";
+            note += "no Vulkan driver; kumquat will try the platform loader\n";
         } else {
             note += "driver: " + driver + "\n";
             if (void* probe = dlopen(driver.c_str(), RTLD_NOW)) {
@@ -441,7 +347,7 @@ bool Instance::launch_services(std::string* error) {
         // A driver loaded from a private copy needs its own vendor dependencies
         // from that copy: the app's namespace cannot see /vendor/lib64, and the
         // linker does not look in the library's own directory.
-        if (staged_files > 0) kumquat_env.push_back("LD_LIBRARY_PATH=" + staged);
+        if (stage.files > 0) kumquat_env.push_back("LD_LIBRARY_PATH=" + staged);
         kumquat_pid_ = spawn({lib + "libvine_kumquat.so", "kumquat-gpu-0", "vine-gralloc",
                               vine::display::gpu_ahb_socket(layout_.vinefb)}, layout_.run,
                              layout_.logs + "/vine_kumquat.log", kumquat_env);

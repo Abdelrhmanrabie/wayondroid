@@ -2,6 +2,8 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 
+#include <unistd.h>
+
 #include <memory>
 #include <mutex>
 #include <string>
@@ -11,6 +13,7 @@
 #include "diagnostics/namespace_probe.h"
 #include "display/display_bridge.h"
 #include "qemu_bridge/qemu_launcher.h"
+#include "rootless/vulkan_stage.h"
 #include "utils/vine_log.h"
 #include "utils/vine_utils.h"
 
@@ -135,6 +138,21 @@ Java_com_hexadecinull_vineos_native_VineRuntime_displayInfo(JNIEnv* env, jobject
     jlongArray arr = env->NewLongArray(6);
     env->SetLongArrayRegion(arr, 0, 6, out);
     return arr;
+}
+
+// Runs in the shell process Shizuku hosts: the app cannot open /vendor/lib64, so
+// the vendor Vulkan driver and the libraries it needs are copied into a
+// directory both uids can read, and the instance engine stages them from there.
+JNIEXPORT jstring JNICALL
+Java_com_hexadecinull_vineos_shizuku_VineShizukuService_nativeStageVulkanDriver(JNIEnv* env, jobject) {
+    const std::string vendor = vine::rootless::vendor_vulkan_driver();
+    if (!vendor.empty() && access(vendor.c_str(), R_OK) == 0) {
+        return env->NewStringUTF("files=0;driver=;error=");
+    }
+    const auto r = vine::rootless::stage_vendor_vulkan(vine::rootless::kShellStagedVulkanDir, {});
+    char buf[1024];
+    snprintf(buf, sizeof(buf), "files=%d;driver=%s;error=%s", r.files, r.driver.c_str(), r.error.c_str());
+    return env->NewStringUTF(buf);
 }
 
 JNIEXPORT jstring JNICALL
