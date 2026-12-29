@@ -1,0 +1,202 @@
+From: tawc
+Origin: own
+
+Make the kumquat server say what it is doing at every step the guest's
+Vulkan handshake passes through, and make a hung renderer build visible.
+
+The guest's SurfaceFlinger wedges inside eglInitialize: the stack is
+ANGLE -> libvulkan -> OpenHAL -> recvmsg in vulkan.gfxstream.so, waiting
+for a reply from this server that never comes. vine_kumquat's log held a
+single line ("listening on kumquat-gpu-0") for a whole run, so nothing
+could say whether the client was accepted, whether the lazy renderer
+build was running, or whether the event loop was even alive.
+
+What this adds, all of it stderr and therefore in vine_kumquat.log:
+
+  - the loop waits with a 5 s timeout instead of forever and logs a
+    heartbeat every 30 s: connection count, requests served, renderer
+    up or not. No heartbeat means a handler is blocking; heartbeats with
+    no accept mean the guest never reached us.
+  - every accept on both sockets is logged (gpu client, gralloc client).
+  - the lazy renderer build is bracketed: "building the host renderer",
+    "renderer up in N ms", or the error plus "closing this client". A
+    build that has not returned keeps printing "renderer still building
+    (N s)" every 5 s, so a hung host Vulkan init cannot look like an
+    idle server.
+  - a failed build closes only that client's socket instead of taking
+    the whole server down with `?`, so the guest's HAL reports the
+    failure rather than waiting on a reply that will never arrive.
+  - every served gpu request is logged with its duration and whether the
+    peer closed; gralloc ops other than TRANSFER (which happens per
+    frame) are logged by op number.
+
+diff --git a/kumquat/server/src/kumquat.rs b/kumquat/server/src/kumquat.rs
+index ca03272..76796bb 100644
+--- a/kumquat/server/src/kumquat.rs
++++ b/kumquat/server/src/kumquat.rs
+@@ -5,6 +5,8 @@
+ use std::collections::btree_map::Entry;
+ use std::collections::BTreeMap as Map;
+ use std::path::PathBuf;
++use std::time::Duration;
++use std::time::Instant;
+ 
+ use std::os::fd::IntoRawFd;
+ use std::os::unix::net::UnixStream;
+@@ -48,6 +50,8 @@ fn owned(fd: UnixStream) -> OwnedDescriptor {
+ 
+ pub struct Kumquat {
+     connection_id: u64,
++    heartbeat: u64,
++    commands: u64,
+     wait_ctx: WaitContext,
+     kumquat_gpu_opt: Option<KumquatGpu>,
+     capset_names: String,
+@@ -82,6 +86,9 @@ impl Kumquat {
+         if n < 48 {
+             return Err(MesaError::WithContext("short gralloc request").into());
+         }
++        if word(&buf, 0) != GRALLOC_TRANSFER {
++            eprintln!("kumquat: gralloc op {}", word(&buf, 0));
++        }
+         self.ensure_gpu()?;
+         let gpu = self.kumquat_gpu_opt.as_mut().unwrap();
+         let mut reply = [0u8; 8];
+@@ -146,7 +153,30 @@ impl Kumquat {
+     }
+ 
+     pub fn run(&mut self) -> KumquatGpuResult<()> {
+-        let events = self.wait_ctx.wait(WaitTimeout::NoTimeout)?;
++        // tawc-fork: a finite wait, so the loop can say it is alive. A hang
++        // inside a handler - the lazy renderer build below is the one that
++        // matters - looks exactly like an idle server from outside, and this is
++        // what tells the two apart.
++        let events = match self.wait_ctx.wait(WaitTimeout::Finite(Duration::from_secs(5))) {
++            Ok(events) => events,
++            Err(e) => return Err(e.into()),
++        };
++        if events.is_empty() {
++            self.heartbeat += 1;
++            if self.heartbeat % 6 == 0 {
++                eprintln!(
++                    "kumquat: alive, {} connection(s), {} request(s) served, renderer {}",
++                    self.connections.len(),
++                    self.commands,
++                    if self.kumquat_gpu_opt.is_some() {
++                        "up"
++                    } else {
++                        "not built yet"
++                    }
++                );
++            }
++            return Ok(());
++        }
+         for event in events {
+             let mut hung_up = false;
+             match self.connections.entry(event.connection_id) {
+@@ -156,15 +186,63 @@ impl Kumquat {
+                         KumquatConnection::GpuListener => {
+                             if let Some(ref listener) = self.gpu_listener_opt {
+                                 let stream = listener.accept()?;
++                                eprintln!(
++                                    "kumquat: gpu client connected (connection {})",
++                                    self.connection_id + 1
++                                );
+                                 if self.kumquat_gpu_opt.is_none() {
+                                     // tawc-fork: build the renderer only
+                                     // after a client connects. This keeps
+                                     // gfxstream host init out of app
+-                                    // startup for non-gfxstream users.
+-                                    self.kumquat_gpu_opt = Some(KumquatGpu::new(
++                                    // startup for non-gfxstream users. It
++                                    // initialises the host's Vulkan, and while
++                                    // it runs the guest's first request goes
++                                    // unanswered, so say how long it took.
++                                    eprintln!("kumquat: building the host renderer (gfxstream + Vulkan)");
++                                    let started = Instant::now();
++                                    // A build that never returns must not look
++                                    // like an idle server from outside: this
++                                    // says so while it runs, and stops when the
++                                    // build returns.
++                                    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++                                    let watched = done.clone();
++                                    std::thread::spawn(move || {
++                                        for i in 1..=18 {
++                                            std::thread::sleep(Duration::from_secs(5));
++                                            if watched.load(std::sync::atomic::Ordering::Relaxed) {
++                                                return;
++                                            }
++                                            eprintln!("kumquat: renderer still building ({} s)", i * 5);
++                                        }
++                                    });
++                                    match KumquatGpu::new(
+                                         self.capset_names.clone(),
+                                         self.renderer_features.clone(),
+-                                    )?);
++                                    ) {
++                                        Ok(gpu) => {
++                                            eprintln!(
++                                                "kumquat: renderer up in {} ms",
++                                                started.elapsed().as_millis()
++                                            );
++                                            self.kumquat_gpu_opt = Some(gpu);
++                                        }
++                                        Err(e) => {
++                                            // Fail this client, not the server:
++                                            // a closed socket makes the guest's
++                                            // Vulkan HAL report the failure
++                                            // instead of waiting on a reply that
++                                            // will never come.
++                                            eprintln!(
++                                                "kumquat: renderer failed after {} ms: {:?}; closing this client",
++                                                started.elapsed().as_millis(),
++                                                e
++                                            );
++                                            done.store(true, std::sync::atomic::Ordering::Relaxed);
++                                            drop(stream);
++                                            continue;
++                                        }
++                                    }
++                                    done.store(true, std::sync::atomic::Ordering::Relaxed);
+                                 }
+                                 self.connection_id += 1;
+                                 let new_gpu_conn = KumquatGpuConnection::new(stream);
+@@ -181,6 +259,7 @@ impl Kumquat {
+                         KumquatConnection::GrallocListener => {
+                             if let Some(ref listener) = self.gralloc_listener_opt {
+                                 let tube = listener.accept()?;
++                                eprintln!("kumquat: gralloc client connected");
+                                 self.connection_id += 1;
+                                 self.wait_ctx.add(self.connection_id, tube.as_borrowed_descriptor())?;
+                                 self.connections.insert(
+@@ -225,6 +304,7 @@ impl Kumquat {
+                         KumquatConnection::GpuConnection(ref mut gpu_conn) => {
+                             if event.readable {
+                                 if let Some(ref mut kumquat_gpu) = self.kumquat_gpu_opt {
++                                    let started = Instant::now();
+                                     // tawc-fork: two changes vs upstream
+                                     // (see 02-keep-server-alive-on-
+                                     // client-error.patch header):
+@@ -245,6 +325,13 @@ impl Kumquat {
+                                     //     triggered, EPOLLHUP sticky).
+                                     match gpu_conn.process_command(kumquat_gpu) {
+                                         Ok(peer_eof) => {
++                                            self.commands += 1;
++                                            eprintln!(
++                                                "kumquat: connection {} served in {} ms{}",
++                                                event.connection_id,
++                                                started.elapsed().as_millis(),
++                                                if peer_eof { ", peer closed" } else { "" }
++                                            );
+                                             hung_up = peer_eof || event.hung_up;
+                                         }
+                                         Err(e) => {
+@@ -352,6 +439,8 @@ impl KumquatBuilder {
+ 
+         Ok(Kumquat {
+             connection_id,
++            heartbeat: 0,
++            commands: 0,
+             wait_ctx,
+             kumquat_gpu_opt,
+             capset_names,

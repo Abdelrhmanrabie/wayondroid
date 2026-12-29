@@ -137,3 +137,6 @@ deps/cleat/
 deps/mesa/
 deps/gfxstream/
 deps/rutabaga_gfx/
+
+# Rust build output (local cargo check)
+target/

@@ -181,7 +181,12 @@ fn main() {
     if let Some(name) = args.get(3).filter(|n| !n.is_empty()) {
         listen_ahb(name);
     }
-    eprintln!("vine_kumquat: listening on {}", socket);
+    eprintln!(
+        "vine_kumquat: listening on {} (gralloc {}, ahb {})",
+        socket,
+        args[2],
+        args.get(3).map(|s| s.as_str()).unwrap_or("-")
+    );
     loop {
         if let Err(e) = kumquat.run() {
             eprintln!("vine_kumquat: {:?}", e);

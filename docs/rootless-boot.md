@@ -428,3 +428,42 @@ profiles and says so (`Failed to apply SFRenderEnginePolicy task profile`). It i
 a warning: SurfaceFlinger runs at normal priority instead of a boosted one. It
 does not block anything, and it is not fixed here - mounting a cgroup v1 layout
 for a guest on an Android 15 host is its own job.
+
+## The kumquat handshake, and what the log now says
+
+The ANR dump of the wedged SurfaceFlinger names the chain exactly:
+
+    SkiaGLRenderEngine::create -> eglInitialize (ANGLE) -> volkGetInstanceVersion
+    -> EnumerateInstanceVersion -> OpenHAL -> recvmsg  [vulkan.gfxstream.so]
+
+So the guest wrote its first request to the GPU socket and is waiting for a reply
+that never comes. `vine_kumquat.log` held one line for the whole run, which
+cannot distinguish an unaccepted client from a blocked server.
+
+Reading the server explains why that is the blind spot: `Kumquat::run` accepts a
+GPU client and then builds the host renderer *inside* that branch, on the event
+loop, before it ever reads the request. `KumquatGpu::new` builds a `Rutabaga`
+with `set_use_egl(true)`, i.e. it initialises the host's Vulkan (the phone's
+Mali driver, inside the app process). While that runs, nothing is logged, nothing
+is read, and the guest sits in `recvmsg` - indistinguishable from an idle
+server. `08-log-the-gpu-handshake.patch` makes it visible:
+
+- the loop waits with a 5 s timeout and logs a heartbeat every 30 s: connections,
+  requests served, renderer up or not. No heartbeat at all means a handler is
+  blocking the loop; heartbeats with no accept mean the guest never reached us;
+- both listeners log every accept, and `vine_kumquat` logs the three socket paths
+  it was given (gpu, gralloc, ahb) so they can be compared with the guest's
+  `VIRTGPU_KUMQUAT_GPU_SOCKET`;
+- the renderer build is bracketed with `building the host renderer`, `renderer up
+  in N ms` or the error, and a build that has not returned keeps printing
+  `renderer still building (N s)` every 5 s;
+- a failed build now closes only that client's socket instead of `?`-ing out of
+  `run()` and taking the server down, so the guest's HAL reports the failure
+  instead of waiting forever;
+- every served request is logged with its duration, and gralloc ops other than
+  the per-frame TRANSFER are logged by op number.
+
+What this does not do is make the guest itself time out: that lives in the
+guest's gfxstream HAL, and it is only worth patching once the log says whether
+the block is ours (host renderer build) or the guest's (wrong socket, or a
+request the server never reads).
