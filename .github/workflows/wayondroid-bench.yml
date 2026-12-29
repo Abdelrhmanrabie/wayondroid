@@ -197,3 +197,63 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # The fallback: Android 10 (LineageOS 17.1) from Waydroid's own arm64 images.
+  # Android 10's SurfaceFlinger draws through OpenGL ES and gfxstream's GL paths
+  # are its oldest, while Android 13 leans on Vulkan - which is where the Mali ICD
+  # work is stuck. Separate job, separate artifact, so it cannot disturb the 20
+  # build. These images come from build.lolinet.com, not the waydroid OTA index:
+  # the index stopped carrying 17.1.
+  rom-a10:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      VROM_A10: waydroid-lineage17.1-vanilla.vrom
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: LineageOS 17.1 images (Android 10, arm64)
+        run: |
+          set -euo pipefail
+          base=https://build.lolinet.com/file/lineage/waydroid_arm64
+          mkdir -p images-a10
+          fetch() {
+            name="$1"; file="$2"
+            echo "$name <- $base/$file"
+            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "images-a10/$name.zip" "$base/$file"
+            unzip -tq "images-a10/$name.zip"
+            unzip -oq "images-a10/$name.zip" -d images-a10
+            rm -f "images-a10/$name.zip"
+            if [ ! -s "images-a10/$name.img" ]; then
+              found=$(find images-a10 -maxdepth 1 -name '*.img' ! -name 'system.img' ! -name 'vendor.img' | head -2)
+              if [ "$(echo "$found" | grep -c .)" = "1" ]; then mv "$found" "images-a10/$name.img"; fi
+            fi
+            if [ ! -s "images-a10/$name.img" ]; then
+              echo "ERROR: $name.img missing or empty after unzip" >&2
+              ls -l images-a10 >&2
+              exit 1
+            fi
+          }
+          fetch system lineage-17.1-20210821-VANILLA-waydroid_arm64-system.zip
+          fetch vendor lineage-17.1-20210821-MAINLINE-waydroid_arm64-vendor.zip
+          ls -l images-a10
+
+      - name: Pack the Android 10 .vrom
+        run: |
+          set -euo pipefail
+          python3 rom/package_vrom.py images-a10 "$VROM_A10" \
+            --kind waydroid \
+            --name "Waydroid LineageOS 17.1 vanilla" \
+            --android-version 10 \
+            --api-level 29 \
+            --description "LineageOS 17.1 (Android 10) vanilla for the rootless engine, arm64-v8a"
+          test -s "$VROM_A10"
+          ls -l "$VROM_A10"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wayondroid-lineage17.1-vanilla
+          path: ${{ github.workspace }}/${{ env.VROM_A10 }}
+          archive: false
+          if-no-files-found: error
