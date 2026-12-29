@@ -1,6 +1,7 @@
 #include "rootless_prep.h"
 #include "ext4_extract.h"
 #include "../utils/vine_utils.h"
+#include "../diagnostics/vulkan_probe.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -761,6 +762,12 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // why. Whatever happens below, the props describe what is on disk.
     bool gpu_vulkan = false, gpu_gralloc = false;
     if (o.gpu) {
+        // The GPU server builds its renderer in this process and, in one run,
+        // never came back from it. This probe walks the same Vulkan steps here,
+        // with a deadline, and says which call it reaches: a driver that cannot
+        // make an instance in this process is a different problem from a
+        // renderer sequence that hangs after a working one.
+        write_file(l.logs + "/vulkan-probe.txt", vulkan_probe(20000));
         gpu_vulkan = copy_mode(o.lib_dir + "/libvine_vk_gfxstream.so", hw + "/vulkan.gfxstream.so", 0644, error);
         if (!gpu_vulkan) return false;
         gpu_gralloc = copy_mode(o.lib_dir + "/libvine_gralloc.so", hw + "/gralloc.vine.so", 0644, error);

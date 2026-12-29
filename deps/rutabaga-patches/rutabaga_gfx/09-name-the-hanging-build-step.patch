@@ -1,0 +1,247 @@
+From: tawc
+Origin: own
+
+Name the step a hanging renderer build is stuck in, dump every thread's
+native stack while it hangs, and give up instead of hanging forever.
+
+The build of the host renderer (RutabagaBuilder with set_use_egl) runs
+inside the event loop and, on the phone, never returns: the guest's
+SurfaceFlinger waits in recvmsg for a reply and vine_kumquat logged
+nothing between "building the host renderer" and 90 s later. This patch
+makes that interval legible:
+
+  - build steps with a timestamp are printed at each boundary we own:
+    capset mask, fence handler, the RutabagaBuilder call, and - inside
+    rutabaga's gfxstream backend - the single stream_renderer_init call
+    that does all of the host's Vulkan work, with its return code and
+    duration. A step whose exit line never appears is the one that hangs.
+  - at 20 s and at 60 s the watchdog unwinds every thread of this
+    process through libutils' dump_backtrace_to_file (the unwinder
+    debuggerd uses), one header per tid, straight into the log. That is
+    the piece that names the frame instead of guessing at it.
+  - at VINE_GPU_BUILD_TIMEOUT_MS (default 60 s) it logs the stage it
+    reached and shuts down that client's socket, so the guest's Vulkan
+    HAL reports a failure instead of waiting forever, while the server
+    process stays up.
+  - the heartbeat, accept and per-request lines from
+    08-log-the-gpu-handshake stay as they are.
+
+libc is added to the crate for dlopen/dlsym, dup(2) and shutdown(2).
+
+diff --git a/kumquat/server/Cargo.toml b/kumquat/server/Cargo.toml
+index 8764010..f0e375a 100644
+--- a/kumquat/server/Cargo.toml
++++ b/kumquat/server/Cargo.toml
+@@ -28,3 +28,6 @@ log = "0.4"
+ remain = "0.2"
+ thiserror = "1.0.23"
+ clap = { version = "4.1.8", features = ["derive"] }
++# tawc-fork: dlopen/dlsym for the thread-stack dump and shutdown(2) for the
++# renderer build deadline
++libc = "0.2"
+diff --git a/kumquat/server/src/kumquat.rs b/kumquat/server/src/kumquat.rs
+index 76796bb..c7233c5 100644
+--- a/kumquat/server/src/kumquat.rs
++++ b/kumquat/server/src/kumquat.rs
+@@ -12,6 +12,7 @@ use std::os::fd::IntoRawFd;
+ use std::os::unix::net::UnixStream;
+ 
+ use mesa3d_util::AsBorrowedDescriptor;
++use mesa3d_util::AsRawDescriptor;
+ use mesa3d_util::FromRawDescriptor;
+ use mesa3d_util::Listener;
+ use mesa3d_util::MesaError;
+@@ -26,6 +27,53 @@ use crate::kumquat_gpu::KumquatGpu;
+ use crate::kumquat_gpu::KumquatGpuConnection;
+ use crate::kumquat_gpu::KumquatGpuResult;
+ 
++// tawc-fork: a renderer build that never returns has to say where it is. This
++// unwinds every thread of this process through libutils - the unwinder debuggerd
++// uses - and writes the stacks into the log. Every way it can fail is its own
++// line, because a dump that silently does nothing is worse than none.
++fn dump_all_thread_stacks(tag: &str) {
++    eprintln!("kumquat: {}: native stacks of every thread follow", tag);
++    let lib = unsafe { libc::dlopen(c"libutils.so".as_ptr(), libc::RTLD_NOW) };
++    if lib.is_null() {
++        eprintln!("kumquat: no libutils.so, cannot unwind");
++        return;
++    }
++    let sym = unsafe { libc::dlsym(lib, c"dump_backtrace_to_file".as_ptr()) };
++    if sym.is_null() {
++        eprintln!("kumquat: libutils.so has no dump_backtrace_to_file, cannot unwind");
++        unsafe { libc::dlclose(lib) };
++        return;
++    }
++    let dump: unsafe extern "C" fn(libc::pid_t, libc::c_int) = unsafe { std::mem::transmute(sym) };
++    let fd = unsafe { libc::dup(2) };
++    if fd < 0 {
++        eprintln!("kumquat: cannot duplicate stderr for the stack dump");
++        unsafe { libc::dlclose(lib) };
++        return;
++    }
++    let mut tids: Vec<i32> = Vec::new();
++    if let Ok(entries) = std::fs::read_dir("/proc/self/task") {
++        for entry in entries.flatten() {
++            if let Some(name) = entry.file_name().to_str() {
++                if let Ok(tid) = name.parse::<i32>() {
++                    tids.push(tid);
++                }
++            }
++        }
++    }
++    tids.sort_unstable();
++    eprintln!("kumquat: {} thread(s) in this process", tids.len());
++    for tid in tids {
++        eprintln!("kumquat: --- thread {} ---", tid);
++        unsafe { dump(tid, fd) };
++    }
++    unsafe {
++        libc::close(fd);
++        libc::dlclose(lib);
++    }
++    eprintln!("kumquat: stacks done");
++}
++
+ enum KumquatConnection {
+     GpuListener,
+     GpuConnection(Box<KumquatGpuConnection>),
+@@ -201,18 +249,51 @@ impl Kumquat {
+                                     eprintln!("kumquat: building the host renderer (gfxstream + Vulkan)");
+                                     let started = Instant::now();
+                                     // A build that never returns must not look
+-                                    // like an idle server from outside: this
+-                                    // says so while it runs, and stops when the
+-                                    // build returns.
++                                    // like an idle server: this says so while it
++                                    // runs, dumps every thread's native stack at
++                                    // 20 s and 60 s so the log names the frame,
++                                    // and at the deadline closes this client's
++                                    // socket so the guest reports a failure
++                                    // instead of waiting forever.
++                                    let timeout_ms: u64 = std::env::var("VINE_GPU_BUILD_TIMEOUT_MS")
++                                        .ok()
++                                        .and_then(|v| v.parse().ok())
++                                        .unwrap_or(60_000);
++                                    let client_fd = stream.as_borrowed_descriptor().as_raw_descriptor();
+                                     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                     let watched = done.clone();
+                                     std::thread::spawn(move || {
+-                                        for i in 1..=18 {
++                                        let started = Instant::now();
++                                        let mut dumped_20 = false;
++                                        let mut dumped_60 = false;
++                                        loop {
+                                             std::thread::sleep(Duration::from_secs(5));
+                                             if watched.load(std::sync::atomic::Ordering::Relaxed) {
+                                                 return;
+                                             }
+-                                            eprintln!("kumquat: renderer still building ({} s)", i * 5);
++                                            let elapsed = started.elapsed().as_millis();
++                                            eprintln!(
++                                                "kumquat: renderer still building ({} ms), last step {}",
++                                                elapsed,
++                                                crate::kumquat_gpu::build_stage()
++                                            );
++                                            if !dumped_20 && elapsed >= 20_000 {
++                                                dumped_20 = true;
++                                                dump_all_thread_stacks("renderer build at 20 s");
++                                            }
++                                            if !dumped_60 && elapsed >= 60_000 {
++                                                dumped_60 = true;
++                                                dump_all_thread_stacks("renderer build at 60 s");
++                                            }
++                                            if elapsed as u64 >= timeout_ms {
++                                                eprintln!(
++                                                    "kumquat: renderer build exceeded {} ms at step {}; closing this client so the guest fails instead of waiting",
++                                                    timeout_ms,
++                                                    crate::kumquat_gpu::build_stage()
++                                                );
++                                                unsafe { libc::shutdown(client_fd, libc::SHUT_RDWR) };
++                                                return;
++                                            }
+                                         }
+                                     });
+                                     match KumquatGpu::new(
+diff --git a/kumquat/server/src/kumquat_gpu/mod.rs b/kumquat/server/src/kumquat_gpu/mod.rs
+index 731e7ca..ca35748 100644
+--- a/kumquat/server/src/kumquat_gpu/mod.rs
++++ b/kumquat/server/src/kumquat_gpu/mod.rs
+@@ -66,6 +66,20 @@ impl From<RutabagaError> for KumquatGpuError {
+ 
+ pub type KumquatGpuResult<T> = std::result::Result<T, KumquatGpuError>;
+ 
++// tawc-fork: which step of the renderer build we are on, so a build that never
++// returns can be reported with the last step that returned rather than with
++// nothing at all.
++static BUILD_STAGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++pub fn build_step(n: u32, what: &str) {
++    BUILD_STAGE.store(n, std::sync::atomic::Ordering::Relaxed);
++    eprintln!("kumquat: renderer build step {}: {}", n, what);
++}
++
++pub fn build_stage() -> u32 {
++    BUILD_STAGE.load(std::sync::atomic::Ordering::Relaxed)
++}
++
+ pub struct KumquatGpuConnection {
+     stream: KumquatStream,
+ }
+@@ -106,6 +120,7 @@ pub struct KumquatGpu {
+ 
+ impl KumquatGpu {
+     pub fn new(capset_names: String, renderer_features: String) -> KumquatGpuResult<KumquatGpu> {
++        build_step(1, "capset mask");
+         let capset_mask = calculate_capset_mask(capset_names.as_str().split(":"));
+         if capset_mask == 0 {
+             return Err(MesaError::Unsupported.into());
+@@ -123,6 +138,7 @@ impl KumquatGpu {
+             Some(renderer_features)
+         };
+ 
++        build_step(2, "fence handler ready; RutabagaBuilder::build (gfxstream host renderer, Vulkan, EGL)");
+         let rutabaga = RutabagaBuilder::new(capset_mask, fence_handler)
+             .set_use_external_blob(true)
+             .set_use_egl(true)
+@@ -130,6 +146,7 @@ impl KumquatGpu {
+             .set_renderer_features(renderer_features_opt)
+             .build()?;
+ 
++        build_step(4, "renderer built");
+         Ok(KumquatGpu {
+             rutabaga,
+             fence_state,
+diff --git a/src/gfxstream.rs b/src/gfxstream.rs
+index 36f93bc..ed6e4b6 100644
+--- a/src/gfxstream.rs
++++ b/src/gfxstream.rs
+@@ -514,14 +514,25 @@ impl Gfxstream {
+             });
+         }
+ 
++        // tawc-fork: this one call does all of the host's Vulkan work (instance,
++        // physical device, device) plus the renderer's own setup, and it is where
++        // a build that never returns is stuck. Bracket it.
++        let init_started = std::time::Instant::now();
++        eprintln!("kumquat: renderer build step 3: stream_renderer_init entering (Vulkan instance, device, gfxstream renderer)");
+         // TODO(b/315870313): Add safety comment
+         #[allow(clippy::undocumented_unsafe_blocks)]
+-        unsafe {
+-            ret_to_res(stream_renderer_init(
++        let init_ret = unsafe {
++            stream_renderer_init(
+                 stream_renderer_params.as_mut_ptr(),
+                 stream_renderer_params.len() as u64,
+-            ))?;
+-        }
++            )
++        };
++        eprintln!(
++            "kumquat: renderer build step 3: stream_renderer_init returned {} in {} ms",
++            init_ret,
++            init_started.elapsed().as_millis()
++        );
++        ret_to_res(init_ret)?;
+ 
+         Ok(Box::new(Gfxstream { _cookie: cookie }))
+     }

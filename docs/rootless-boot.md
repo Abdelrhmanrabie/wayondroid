@@ -467,3 +467,45 @@ What this does not do is make the guest itself time out: that lives in the
 guest's gfxstream HAL, and it is only worth patching once the log says whether
 the block is ours (host renderer build) or the guest's (wrong socket, or a
 request the server never reads).
+
+## One run has to be enough: the build, the stacks, the probe
+
+Three rounds of "one more log line, one more run" is a bad trade for him, so
+this bundle is built to decide the next move in a single run.
+
+Inside the build, every boundary we own now prints a timestamped step: capset
+mask, fence handler, `RutabagaBuilder::build`, and - in rutabaga's gfxstream
+backend - the single `stream_renderer_init` call that does all of the host's
+Vulkan work, with its return code and duration. A step whose exit line never
+appears is the one that hangs, and `renderer still building (N ms), last step N`
+keeps saying where we are.
+
+The part that ends the guessing is the stack dump. At 20 s and again at 60 s the
+watchdog unwinds every thread of the process through libutils'
+`dump_backtrace_to_file` - the unwinder debuggerd uses, resolved with dlopen so
+the binary does not depend on it - one header per tid, straight into
+`vine_kumquat.log`. If the build hangs, the log names the frame. Every way the
+dump can fail (no libutils, no symbol, no stderr) is its own line, because a
+dump that silently does nothing is worse than none.
+
+At `VINE_GPU_BUILD_TIMEOUT_MS` (default 60 s) the watchdog logs the step it
+reached and shuts down that client's socket. The guest's Vulkan HAL then reports
+a failure instead of waiting forever, and the server process stays up for the
+next client. The heartbeat, accept and per-request lines from the previous round
+are unchanged.
+
+`vulkan_probe()` (diagnostics/vulkan_probe.cpp) answers the other half of the
+question from inside the same process, without a guest: it loads libvulkan.so
+and libEGL.so with dlopen, spells out the small slice of the Vulkan and EGL ABI
+it needs so it does not depend on the NDK headers, and walks instance, physical
+devices (name, api version, driver version, vendor, device id), queue families,
+logical device, then EGL display, config and context - each step logged with
+milliseconds and entry/exit. Vulkan and EGL run on their own threads so a hang
+in one cannot hide the other, the whole probe has a deadline, and it ends with a
+summary: finished or not, and the last step it reached. Prep runs it when the
+GPU is on, writes `logs/vulkan-probe.txt`, and diagnostics carry it.
+
+Read together, one run separates the three cases: the probe failing (the phone's
+driver cannot come up in this process), the probe passing while the build hangs
+(gfxstream's sequence, and the stack dump names where), or both passing (the
+guest, not the host).

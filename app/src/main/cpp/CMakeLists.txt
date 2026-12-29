@@ -65,6 +65,7 @@ add_library(vine_core STATIC
     container/sparse_image.cpp
     diagnostics/host_probe.cpp
     diagnostics/namespace_probe.cpp
+    diagnostics/vulkan_probe.cpp
     display/pixel_convert.cpp
     display/vinefb_reader.cpp
     display/wayland/input_lines.cpp
@@ -80,7 +81,7 @@ add_library(vine_core STATIC
 )
 target_include_directories(vine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(vine_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tawcroot/include)
-target_link_libraries(vine_core PUBLIC ${log-lib} ${z-lib})
+target_link_libraries(vine_core PUBLIC ${log-lib} ${z-lib} dl)
 
 # Loaded into the app process: device probing and putting guest frames on a Surface
 add_library(vine_runtime SHARED
