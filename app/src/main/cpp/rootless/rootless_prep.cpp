@@ -676,13 +676,16 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         if (const auto text = read_file(hw_init)) {
             const std::string patched = patch_init_rc_for_container(*text);
             const bool changed = patched != *text;
+            const bool marked = text->find("wayondroid: post-fs-data") != std::string::npos;
             std::string why;
-            if (changed && !write_mode(hw_init, patched, 0644, &why)) {
-                if (FILE* f = fopen(note.c_str(), "a"))
+            const bool written = !changed || write_mode(hw_init, patched, 0644, &why);
+            if (FILE* f = fopen(note.c_str(), "a")) {
+                if (written) {
+                    fprintf(f, "%s %s\n", changed ? "patched" : (marked ? "already patched" : "nothing to patch"),
+                            hw_init.c_str());
+                } else {
                     fprintf(f, "could not patch %s: %s\n", hw_init.c_str(), why.c_str());
-                if (f) fclose(f);
-            } else if (FILE* f = fopen(note.c_str(), "a")) {
-                fprintf(f, "%s %s\n", changed ? "patched" : "already patched", hw_init.c_str());
+                }
                 fclose(f);
             }
         }

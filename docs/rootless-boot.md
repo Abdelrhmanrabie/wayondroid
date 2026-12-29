@@ -358,3 +358,11 @@ service that exits instead of one that aborts on every start. The underlying
 engine behaviour is unchanged and still worth fixing properly: a guest-visible fd
 should be handed out below `FD_SETSIZE`, either by lowering the reserved floor or
 by duplicating a reserved fd back down before returning it to the guest.
+
+Both changes are in `rootless_prep.cpp`, and the tree is compile-checked outside
+the NDK: every `.cpp` this branch touches passes
+`g++ -std=c++17 -fsyntax-only -Wall -Wextra -Wpedantic -Wshadow` with stub
+`jni.h`, `android/log.h`, `android/hardware_buffer.h`, `android/native_window*.h`
+and `sys/system_properties.h` standing in for the NDK's, which is the same
+warning set the Gradle build uses. It catches scope and shadowing errors before
+CI does; it does not replace the CI build.
