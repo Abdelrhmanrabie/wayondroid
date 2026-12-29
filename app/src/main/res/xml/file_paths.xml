@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logs handed to another app go out as a file in the cache directory, never as
+     Intent text: a guest kmsg is far past the Binder transaction limit and the
+     share sheet would never open. -->
+<paths>
+    <cache-path name="logs" path="logs/" />
+</paths>

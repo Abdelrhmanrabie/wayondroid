@@ -32,14 +32,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.hexadecinull.vineos.BuildConfig
 import com.hexadecinull.vineos.ui.viewmodel.InstanceLogsViewModel
+import kotlinx.coroutines.launch
 
 /**
  * What the app itself saw: the Vulkan driver line, kumquat's log and the guest's
@@ -55,6 +59,7 @@ fun InstanceLogsScreen(
     vm: InstanceLogsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(instanceId) { vm.load(instanceId) }
 
     Scaffold(
@@ -73,14 +78,27 @@ fun InstanceLogsScreen(
                     }
                     IconButton(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Wayondroid logs: ${vm.instanceName}")
-                                putExtra(Intent.EXTRA_TEXT, vm.shareBody)
+                            scope.launch {
+                                val file = vm.exportSelected()
+                                if (file == null) {
+                                    Toast.makeText(context, "Nothing to share yet", Toast.LENGTH_SHORT).show()
+                                    return@launch
+                                }
+                                val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.logfiles", file)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "Wayondroid logs: ${vm.instanceName}")
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Wayondroid ${vm.instanceName} - ${vm.selectedName()} (${file.length()} bytes)",
+                                    )
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share logs"))
                             }
-                            context.startActivity(Intent.createChooser(intent, "Share logs"))
                         },
-                        enabled = vm.shareBody.isNotEmpty(),
+                        enabled = vm.sources.isNotEmpty(),
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = "Share logs")
                     }
@@ -120,8 +138,16 @@ fun InstanceLogsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    // A single log line can itself be enormous (kmsg records
+                                    // are), and a ClipData entry is a Binder transaction like any
+                                    // other: bound it rather than risk the same freeze.
+                                    val copied = if (line.length > MAX_COPY_CHARS) {
+                                        line.take(MAX_COPY_CHARS) + " ..."
+                                    } else {
+                                        line
+                                    }
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("log line", line))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("log line", copied))
                                     Toast.makeText(context, "Line copied", Toast.LENGTH_SHORT).show()
                                 }
                                 .background(if (line.isBlank()) Color.Transparent else Color(0xFF161616))
@@ -133,3 +159,6 @@ fun InstanceLogsScreen(
         }
     }
 }
+
+// A copied line goes through the clipboard binder: keep it small.
+private const val MAX_COPY_CHARS = 8_000

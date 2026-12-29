@@ -63,6 +63,18 @@
                 android:value="Virtual Machine runtime service for Wayondroid guest instances" />
         </service>
 
+        <!-- Shares an instance's logs with another app: a content URI for a file in
+             the cache directory, because the text is far too large for an Intent -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.logfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Required by the Shizuku API for the binder-transfer handshake, harmless if Shizuku/Sui is never installed -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

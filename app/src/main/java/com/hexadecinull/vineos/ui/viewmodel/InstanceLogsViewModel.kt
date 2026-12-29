@@ -1,5 +1,6 @@
 package com.hexadecinull.vineos.ui.viewmodel
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hexadecinull.vineos.data.repository.InstanceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,7 @@ data class LogSource(val name: String, val path: String)
  */
 @HiltViewModel
 class InstanceLogsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val instanceRepo: InstanceRepository,
 ) : ViewModel() {
     var instanceName by mutableStateOf("")
@@ -35,8 +38,6 @@ class InstanceLogsViewModel @Inject constructor(
     var lines by mutableStateOf<List<String>>(emptyList())
         private set
     var status by mutableStateOf("")
-        private set
-    var shareBody by mutableStateOf("")
         private set
 
     fun load(instanceId: String) {
@@ -68,6 +69,31 @@ class InstanceLogsViewModel @Inject constructor(
         viewModelScope.launch { read(selected) }
     }
 
+    fun selectedName(): String = sources.getOrNull(selected)?.name ?: "Logs"
+
+    /**
+     * The selected log as a file in the cache directory. Sharing goes through this
+     * rather than Intent text: a guest kmsg is megabytes, and handing that to an
+     * Intent blocks the app on the Binder transaction limit before the share sheet
+     * ever appears. Called from a coroutine, so the write is off the main thread.
+     */
+    suspend fun exportSelected(): File? = withContext(Dispatchers.IO) {
+        val source = sources.getOrNull(selected) ?: return@withContext null
+        val dir = File(context.cacheDir, "logs")
+        if (!dir.isDirectory && !dir.mkdirs()) return@withContext null
+        // One export at a time: nothing else in the cache directory is ours.
+        dir.listFiles()?.forEach { if (it.isFile) it.delete() }
+        val file = File(dir, "wayondroid-" + source.name.lowercase().replace(' ', '-') + ".txt")
+        val body = buildString {
+            append("Wayondroid ").append(instanceName).append(" - ").append(source.name).append('\n')
+            append(source.path).append('\n')
+            append("----\n")
+            append(readSource(source, capped = false))
+        }
+        file.writeText(body)
+        file
+    }
+
     private suspend fun read(index: Int) {
         val source = sources.getOrNull(index) ?: return
         val text = withContext(Dispatchers.IO) { readSource(source) }
@@ -81,39 +107,34 @@ class InstanceLogsViewModel @Inject constructor(
             kept.size < all.size -> "${kept.size} of ${all.size} lines, newest first"
             else -> "${all.size} lines, newest first"
         }
-        shareBody = buildString {
-            append("Wayondroid ").append(instanceName).append(" - ").append(source.name).append('\n')
-            append(source.path).append('\n')
-            append("----\n")
-            append(kept.joinToString("\n"))
-            if (kept.size < all.size) append("\n----\n(older lines left out: ").append(all.size - kept.size).append(')')
-        }
     }
 
-    private fun readSource(source: LogSource): String {
+    private fun readSource(source: LogSource, capped: Boolean = true): String {
         val file = File(source.path)
         if (!file.exists()) return ""
         if (file.isDirectory) {
             val parts = file.listFiles()?.sortedBy { it.name }.orEmpty().mapNotNull { child ->
                 if (!child.isFile || child.length() == 0L) return@mapNotNull null
-                "=== ${child.name} (${child.length()} bytes)\n" + tail(child)
+                "=== ${child.name} (${child.length()} bytes)\n" + tail(child, capped)
             }
             return parts.joinToString("\n\n")
         }
-        return tail(file)
+        return tail(file, capped)
     }
 
-    // Long logs stay usable: the end is what a failure is in, and a whole boot log
-    // is not worth an out-of-memory crash.
-    private fun tail(file: File): String {
+    // The display keeps its cap so a long log cannot make the screen heavy; the
+    // export keeps a much larger one, because the whole point of sharing is that
+    // nothing was left out.
+    private fun tail(file: File, capped: Boolean): String {
         val length = file.length()
         if (length <= 0) return ""
+        val limit = if (capped) MAX_BYTES else MAX_EXPORT_BYTES
         return runCatching {
-            if (length <= MAX_BYTES) {
+            if (length <= limit) {
                 file.readText()
             } else {
                 file.inputStream().use { stream ->
-                    stream.skip(length - MAX_BYTES)
+                    stream.skip(length - limit)
                     String(stream.readBytes())
                 }
             }
@@ -122,6 +143,7 @@ class InstanceLogsViewModel @Inject constructor(
 
     private companion object {
         const val MAX_BYTES = 256L * 1024
+        const val MAX_EXPORT_BYTES = 16L * 1024 * 1024
         const val MAX_LINES = 4000
     }
 }
