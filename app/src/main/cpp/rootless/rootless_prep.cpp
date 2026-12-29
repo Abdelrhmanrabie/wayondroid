@@ -600,20 +600,32 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // /vendor/lib64/egl/libGLES_mesa.so and no ANGLE, and their vendor image has
     // no Vulkan ICD at all: the properties written for LineageOS 20 would point
     // the guest at drivers that are not there, and GL would never come up.
-    // The EGL driver the image actually carries: Android's loader opens
-    // libEGL_<ro.hardware.egl>.so from the vendor partition. LineageOS 20 ships
-    // ANGLE; Waydroid's 17.1 images ship SwiftShader's EGL and Mesa's GLES and
-    // no ANGLE at all, so "angle" there means no EGL and no GL.
-    // Which one first depends on whether the GPU path is in use. With it, ANGLE
-    // on gfxstream-vk is both the fast path and the only correct one: its windows
-    // get host ColorBuffers, with no surface insets to mishandle. Without it,
-    // ANGLE runs on lavapipe and pays GLES -> Vulkan -> CPU for every draw, and
-    // shears every surface that has insets, which is most system dialogs; the
+    // Stage the GPU pieces BEFORE deciding what to tell the guest. The props are
+    // read by the guest's init long before anything else, so a prop that names a
+    // library we did not actually place is worse than no GPU at all: libvulkan
+    // finds no HAL, SurfaceFlinger dies at init, and the log says nothing about
+    // why. Whatever happens below, the props describe what is on disk.
+    bool gpu_vulkan = false, gpu_gralloc = false;
+    if (o.gpu) {
+        gpu_vulkan = copy_mode(o.lib_dir + "/libvine_vk_gfxstream.so", hw + "/vulkan.gfxstream.so", 0644, error);
+        if (!gpu_vulkan) return false;
+        gpu_gralloc = copy_mode(o.lib_dir + "/libvine_gralloc.so", hw + "/gralloc.vine.so", 0644, error);
+        if (!gpu_gralloc) return false;
+    }
+    // Only a complete GPU path may claim one: the Vulkan HAL and the gralloc that
+    // hands out kumquat's buffers are both required.
+    const bool gpu_ready = o.gpu && gpu_vulkan && gpu_gralloc;
+
+    // Which EGL driver first depends on whether the GPU path is in use. With it,
+    // ANGLE on gfxstream-vk is both the fast path and the only correct one: its
+    // windows get host ColorBuffers, with no surface insets to mishandle. Without
+    // it, ANGLE runs on lavapipe and pays GLES -> Vulkan -> CPU for every draw,
+    // and shears every surface that has insets, which is most system dialogs; the
     // image's own Mesa draws those correctly and is the faster software path
     // (waydroid/android_hardware_waydroid behaviour, mirrored here).
     const std::vector<const char*> egl_order =
-        o.gpu ? std::vector<const char*>{"angle", "swiftshader", "mesa"}
-              : std::vector<const char*>{"mesa", "swiftshader", "angle"};
+        gpu_ready ? std::vector<const char*>{"angle", "swiftshader", "mesa"}
+                  : std::vector<const char*>{"mesa", "swiftshader", "angle"};
     std::string egl_driver;
     for (const char* candidate : egl_order) {
         const std::string name = std::string("libEGL_") + candidate + ".so";
@@ -624,21 +636,26 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     }
     if (egl_driver.empty()) egl_driver = "angle";
     std::string vulkan_driver;
-    if (!o.gpu && (is_regular_file(hw + "/vulkan.lvp.so") || is_regular_file(R + "/system/lib64/hw/vulkan.lvp.so"))) {
+    if (!gpu_ready && (is_regular_file(hw + "/vulkan.lvp.so") || is_regular_file(R + "/system/lib64/hw/vulkan.lvp.so"))) {
         vulkan_driver = "lvp";
     }
-    if (!write_mode(R + "/vendor/waydroid.prop", waydroid_prop(o.dpi, o.gpu, egl_driver, vulkan_driver), 0644, error)) return false;
+    const std::string gralloc_driver = gpu_ready ? "vine" : "default";
+    if (!write_mode(R + "/vendor/waydroid.prop", waydroid_prop(o.dpi, gpu_ready, egl_driver, vulkan_driver), 0644, error))
+        return false;
+
     {
-        // What the guest was actually given for graphics, in one file: when the
-        // guest does not draw, the question is always whether it is looking at
-        // our driver or at nothing.
+        // What the guest was actually given for graphics, read back from the
+        // filesystem after staging: when the guest does not draw, the question is
+        // always whether it is looking at our driver or at nothing.
         std::string g = "guest graphics wiring\n";
         g += "ro.hardware.egl     = " + egl_driver + "\n";
-        g += std::string("ro.hardware.vulkan  = ") + (o.gpu ? "gfxstream" : (vulkan_driver.empty() ? "(unset)" : vulkan_driver)) + "\n";
-        g += std::string("ro.hardware.gralloc = ") + (o.gpu ? "vine" : "default") + "\n";
+        g += "ro.hardware.vulkan  = " + std::string(gpu_ready ? "gfxstream" : (vulkan_driver.empty() ? "(unset)" : vulkan_driver)) + "\n";
+        g += "ro.hardware.gralloc = " + gralloc_driver + "\n";
+        if (o.gpu && !gpu_ready) g += "gpu requested but not staged: the guest is told to use the software path\n";
         for (const char* f : {"/vendor/lib64/hw/vulkan.gfxstream.so", "/vendor/lib64/hw/gralloc.vine.so",
-                              "/vendor/lib64/hw/gralloc.default.so", "/vendor/lib64/egl/libEGL_angle.so",
-                              "/vendor/lib64/egl/libEGL_swiftshader.so"}) {
+                              "/vendor/lib64/hw/gralloc.default.so", "/vendor/lib64/hw/gralloc.default_real.so",
+                              "/vendor/lib64/egl/libEGL_angle.so", "/vendor/lib64/egl/libEGL_mesa.so",
+                              "/vendor/lib64/egl/libEGL_swiftshader.so", "/vendor/lib64/hw/vulkan.lvp.so"}) {
             g += std::string(f) + (is_regular_file(R + f) ? "  present" : "  missing") + "\n";
         }
         // The guest's libvulkan reads these first; anything in here that is not
@@ -657,9 +674,16 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         }
         write_file(l.logs + "/gpu.txt", g);
     }
-    if (o.gpu && (!copy_mode(o.lib_dir + "/libvine_vk_gfxstream.so", hw + "/vulkan.gfxstream.so", 0644, error) ||
-                  !copy_mode(o.lib_dir + "/libvine_gralloc.so", hw + "/gralloc.vine.so", 0644, error)))
-        return false;
+
+    // The image defines the composer service twice: once in the vendor rc, once
+    // in init.waydroid.rc with --desktop_file_hint. init keeps whichever it parses
+    // first and logs the other as an ignored duplicate, so which definition runs
+    // is arbitrary. The Waydroid one is the one that has been winning; make that
+    // deterministic by dropping the vendor duplicate.
+    if (is_regular_file(R + "/system/etc/init/init.waydroid.rc") &&
+        is_regular_file(R + "/vendor/etc/init/android.hardware.graphics.composer@2.1-service.rc")) {
+        if (!remove_if_exists(R + "/vendor/etc/init/android.hardware.graphics.composer@2.1-service.rc", error)) return false;
+    }
 
     // A first boot has no app ops recorded, and LineageOS 20's SystemUI
     // then crashes on getPackagesForOps() returning null. Seed one that
