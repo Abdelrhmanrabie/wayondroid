@@ -366,3 +366,65 @@ the NDK: every `.cpp` this branch touches passes
 and `sys/system_properties.h` standing in for the NDK's, which is the same
 warning set the Gradle build uses. It catches scope and shadowing errors before
 CI does; it does not replace the CI build.
+
+## SurfaceFlinger does start; it wedges in graphics init
+
+Once init gets past `post-fs-data` (see above), the guest looks like this: zygote
+up, `system_server` up and reaching DisplayManagerService, hwcomposer up with
+wayland connected, and `system_server` waiting for SurfaceFlinger once a second.
+It is easy to read that as "init never started SurfaceFlinger". It did:
+
+    I SurfaceFlinger: Using HWComposer service: default
+    I SurfaceFlinger: SurfaceFlinger is starting
+    D RenderEngine: Threaded RenderEngine with SkiaGL Backend
+    D libEGL  : loaded /vendor/lib64/egl/libEGL_angle.so
+    D libEGL  : dlopen (libGLESv2_angle.so) success
+    <nothing, for the rest of the run>
+
+SurfaceFlinger is `class core animation`, so `class_start core` starts it early.
+It then blocks inside EGL initialisation on ANGLE, whose Vulkan backend talks to
+the guest's gfxstream driver, and it never reaches the point where it registers
+its AIDL service. `vine_kumquat.log` holds one line, `listening on
+kumquat-gpu-0`, and no client connection: the guest's Vulkan HAL hangs before it
+opens the socket, so this is a guest-side gfxstream init hang, not composition
+and not init.
+
+Two things follow from that, and both are in the prep now.
+
+`surfaceflinger.rc` in this image has the service and its three pdx sockets but
+no `interface aidl SurfaceFlinger` line. Without it init does not know the
+service answers to that name, so every `ctl.interface_start aidl/SurfaceFlinger`
+from servicemanager fails with 0x20 ("Could not find 'aidl/SurfaceFlinger'") and
+the lazy start path is dead. Prep adds the line through `with_service_option`,
+which is idempotent and leaves the rest of the file alone.
+
+A wedged process leaves no tombstone. system_server's watchdog dumps the native
+stacks of whatever stops answering into the guest's `/data/anr`, and that dump is
+the only place that names the frame SurfaceFlinger is stuck in. Diagnostics now
+carry the newest `/data/anr` file (400 KB of it, which is the wedged process and
+its main thread) next to the tombstones.
+
+## /linkerconfig and /dev/cpuset
+
+The image ships no `ld.config` anywhere except inside two APEXes, and its
+`/linkerconfig` is an empty directory: on a device first stage's linkerconfig
+fills it. It does ship `/system/etc/linker.config.pb`, so the guest's own
+`linkerconfig` has its input and our early-init exec of it should produce
+`/linkerconfig/ld.config.txt`. An extraction that only creates the directories it
+has files for can drop an empty one, which leaves linkerconfig with nowhere to
+write - it exits 0 and says nothing. Prep now creates `/linkerconfig` and
+`/linkerconfig/bootstrap`, and diagnostics list what is in them
+(`logs/linkerconfig.txt`).
+
+The missing config does not stop SurfaceFlinger: the linker falls back to the
+default namespace config compiled into it, which is enough for `/system` and
+`/vendor` libraries - SurfaceFlinger loaded `/vendor/lib64/egl/libEGL_angle.so`
+without it. What it does break is libraries inside APEXes, because those need a
+generated APEX namespace: statsd dies on `libstatssocket.so` for exactly that
+reason.
+
+`/dev/cpuset` is not mounted in the container, so init cannot apply task
+profiles and says so (`Failed to apply SFRenderEnginePolicy task profile`). It is
+a warning: SurfaceFlinger runs at normal priority instead of a boosted one. It
+does not block anything, and it is not fixed here - mounting a cgroup v1 layout
+for a guest on an Android 15 host is its own job.

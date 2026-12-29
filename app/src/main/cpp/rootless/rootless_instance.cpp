@@ -880,6 +880,43 @@ void Instance::capture_guest_diagnostics(const std::string& reason) {
         status += "tombstone: none in " + tombstones + "\n";
     }
 
+    // A process that is up but wedged leaves no tombstone: system_server's
+    // watchdog dumps its native stacks into the guest's /data/anr instead. When
+    // SurfaceFlinger stops answering, that dump is the only place that names the
+    // call it is stuck in.
+    const std::string anr_dir = layout_.data + "/anr";
+    std::string anr_newest;
+    time_t anr_time = 0;
+    if (DIR* d = opendir(anr_dir.c_str())) {
+        while (dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n == "." || n == "..") continue;
+            const std::string p = anr_dir + "/" + n;
+            struct stat st {};
+            if (stat(p.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (anr_newest.empty() || st.st_mtime >= anr_time) {
+                anr_newest = p;
+                anr_time = st.st_mtime;
+            }
+        }
+        closedir(d);
+    }
+    if (!anr_newest.empty()) {
+        const std::string name = anr_newest.substr(anr_newest.rfind('/') + 1);
+        if (const auto text = read_file(anr_newest)) {
+            // The dump carries every thread of every process; the wedged process
+            // and its main thread are at the head, so keep that much.
+            const size_t keep = text->size() < 400u * 1024u ? text->size() : 400u * 1024u;
+            write_file(layout_.logs + "/anr-" + name + ".txt", text->substr(0, keep));
+            status += "anr: " + name + ", " + std::to_string(text->size()) + " bytes (" +
+                      std::to_string(keep) + " kept)\n";
+        } else {
+            status += "anr: " + name + " present but unreadable\n";
+        }
+    } else {
+        status += "anr: none in " + anr_dir + "\n";
+    }
+
     // The kernel log already records every service death; keep the lines that
     // say which, so the reason does not have to be fished out of 6000 lines.
     std::string hits;
@@ -894,6 +931,32 @@ void Instance::capture_guest_diagnostics(const std::string& reason) {
         status += "guest-exits: " + std::to_string(hits.empty() ? 0 : split_lines(hits).size()) + " line(s)\n";
     } else {
         status += "guest-exits: the kernel log is not readable\n";
+    }
+
+    // The linker config first stage would have generated: what an APEX library
+    // is found through, and the first thing to look at when one is not.
+    {
+        std::string listing;
+        for (const char* dir : {"/linkerconfig", "/linkerconfig/bootstrap"}) {
+            const std::string p = layout_.rootfs + dir;
+            listing += std::string(dir) + ":\n";
+            if (DIR* d = opendir(p.c_str())) {
+                while (dirent* e = readdir(d)) {
+                    const std::string n = e->d_name;
+                    if (n == "." || n == "..") continue;
+                    struct stat st {};
+                    if (stat((p + "/" + n).c_str(), &st) == 0 && S_ISREG(st.st_mode))
+                        listing += "  " + n + " " + std::to_string((long long)st.st_size) + " bytes\n";
+                    else
+                        listing += "  " + n + "\n";
+                }
+                closedir(d);
+            } else {
+                listing += "  (missing)\n";
+            }
+        }
+        write_file(layout_.logs + "/linkerconfig.txt", listing);
+        status += "linkerconfig: see linkerconfig.txt\n";
     }
 
     struct stat stream_st {};

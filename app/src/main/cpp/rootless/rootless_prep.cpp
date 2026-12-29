@@ -650,6 +650,13 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         // Best effort: the log screen shows it, and nothing depends on it.
         write_file(l.logs + "/linker-config.txt", notes);
     }
+    // /linkerconfig is where first stage writes ld.config.txt, and this image
+    // ships it as an empty directory. An extraction that only creates the
+    // directories it has files for can drop an empty one, and then the guest's
+    // linkerconfig has nowhere to write: it says nothing and exits 0.
+    if (!mkdirs(R + "/linkerconfig") || !mkdirs(R + "/linkerconfig/bootstrap"))
+        return fail(error, "could not create " + R + "/linkerconfig");
+
     // init parses /system/etc/init/hw/init.rc and only that. LineageOS 20 has the
     // file; Waydroid's Android 10 images keep the same file at the image root as
     // /init.rc with no hw/ directory, so a 17.1 init would parse nothing at all.
@@ -690,8 +697,29 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
             }
         }
     }
-    if (!copy_mode(o.lib_dir + "/libvine_lmkd.so", R + "/system/bin/vine_lmkd", 0755, error)) return false;
-    // vold mounts emulated storage only through FUSE: the shim fakes that
+    // SurfaceFlinger registers itself as an AIDL service, and init only knows a
+    // service answers to `aidl/SurfaceFlinger` when its rc says so. This image's
+    // surfaceflinger.rc carries the service and its three pdx sockets but no
+    // interface line, so every `ctl.interface_start aidl/SurfaceFlinger` from
+    // servicemanager comes back "Could not find 'aidl/SurfaceFlinger'" (error
+    // 0x20) and the lazy start never happens.
+    {
+        const std::string sf_rc = R + "/system/etc/init/surfaceflinger.rc";
+        if (const auto text = read_file(sf_rc)) {
+            if (text->find("interface aidl SurfaceFlinger") == std::string::npos) {
+                const std::string patched =
+                    with_service_option(*text, "surfaceflinger", "interface aidl SurfaceFlinger");
+                std::string why;
+                if (patched != *text && !write_mode(sf_rc, patched, 0644, &why)) {
+                    if (FILE* f = fopen((l.logs + "/init-rc.txt").c_str(), "a")) {
+                        fprintf(f, "could not add the SurfaceFlinger interface line: %s\n", why.c_str());
+                        fclose(f);
+                    }
+                }
+            }
+        }
+    }
+    if (!copy_mode(o.lib_dir + "/libvine_lmkd.so", R + "/system/bin/vine_lmkd", 0755, error)) return false;    // vold mounts emulated storage only through FUSE: the shim fakes that
     // part over the binds vine-rootless.rc makes
     const std::string vold_rc = R + "/system/etc/init/vold.rc";
     if (const auto text = read_file(vold_rc)) {
