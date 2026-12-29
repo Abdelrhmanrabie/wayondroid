@@ -190,3 +190,53 @@ boot, the dev loop in `boot-init.sh`:
   tawcroot's reserved floor (1000) break `select()` users.
 - statsd and others fail on missing `libstatssocket` (APEX libs not
   reachable in the default namespace) and on iptables.
+
+## Android 10 (LineageOS 17.1): init segfaults right after the device tree
+
+Symptom: with the rootfs staged and init execing correctly, the guest kernel log
+shows `init second stage started!`, the `oom_score_adj` permission warning, and
+`Using Android DT directory /proc/device-tree/firmware/android/`, and then
+hundreds of repetitions of `Reboot ending, jumping to kernel` /
+`reboot call returned: Function not implemented`. `init.log` ends with
+`init exited: 139`.
+
+The reboot is not a mount failure and not fs_mgr. Android 10's second stage does
+not mount partitions at all - that is first stage, which we never run - so the
+first thing it does after parsing the device tree is:
+
+```c
+// system/core/init/init.cpp (android-10.0.0)
+property_set("ro.boottime.init", getenv("INIT_STARTED_AT"));
+property_set("ro.boottime.init.selinux", getenv("INIT_SELINUX_TOOK"));
+```
+
+`property_set` is `uint32_t (*)(const std::string&, const std::string&)`, so a
+null `getenv()` builds a `std::string` from NULL: `strlen(NULL)`, SIGSEGV. First
+stage sets both variables (`first_stage_init.cpp`); we start init at
+`second_stage`, so nothing does. The panic handler
+(`InstallRebootSignalHandlers`, on in userdebug builds) catches the SIGSEGV,
+calls `RebootSystem`, `reboot(2)` returns ENOSYS under the app's seccomp
+policy, and `RebootSystem` calls `abort()`, which the same handler catches:
+hence the spin, and hence the exit code 139.
+
+Android 13's init guards both reads (`if (auto v = getenv(...); v)`), which is
+exactly why the LineageOS 20 image boots with no first stage.
+
+Fix: `Instance::guest_env()` now puts `INIT_STARTED_AT` (milliseconds from
+`/proc/uptime`) and `INIT_SELINUX_TOOK=0` into the environment the engine hands
+to init. Anything else that reads first-stage state would show up the same way,
+so the next thing to check on a new image is what else its init expects from
+first stage.
+
+## 16 KB page size
+
+Android 15+ devices can run a 16 KB kernel and Android 17 warns about libraries
+that cannot be mapped there: a LOAD segment whose `p_align` is 4096 is a hard
+wall. Every target in `app/src/main/cpp/CMakeLists.txt` is linked with
+`-Wl,-z,max-page-size=16384` (now globally, via `add_link_options`), and so are
+the binaries built outside CMake: `tawcroot/build.sh` (the engine and binderd),
+`scripts/gpu/build-gfxstream-backend.sh` and
+`scripts/gpu/build-mesa-gfxstream-android.sh` (the host renderer and the guest's
+Vulkan HAL, the two that were genuinely unaligned). `scripts/check-16kb.sh`
+prints the ELF alignment and the zip position of every library in a built APK,
+and the workflow runs it after `assembleDebug`.

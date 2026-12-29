@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -375,6 +376,13 @@ static std::vector<std::string> binds(const Layout& l) {
     return out;
 }
 
+// Milliseconds since the host booted, for INIT_STARTED_AT below.
+static long long ms_since_boot() {
+    const auto text = read_file("/proc/uptime");
+    if (!text) return 0;
+    return static_cast<long long>(strtod(text->c_str(), nullptr) * 1000.0);
+}
+
 std::vector<std::string> Instance::guest_env() const {
     std::vector<std::string> env;
     bool has_path = false;
@@ -383,6 +391,17 @@ std::vector<std::string> Instance::guest_env() const {
         has_path = has_path || k == "PATH";
     }
     if (!has_path) env.push_back(std::string("PATH=") + kGuestPath);
+    // Android 10's init second stage reads these two without a null check:
+    //   property_set("ro.boottime.init", getenv("INIT_STARTED_AT"));
+    // and property_set takes a const std::string&, so a missing variable is a
+    // strlen(NULL) in the first thing init does after parsing the device tree.
+    // init segfaults, the panic handler calls RebootSystem, reboot() is ENOSYS
+    // inside the app, and init spins logging "Reboot ending" until it dies.
+    // First stage normally sets both; we start init at second_stage, so we set
+    // them here. Android 13's init guards both with an if, which is why the 20
+    // image boots with no first stage at all. (docs/rootless-boot.md)
+    env.push_back("INIT_STARTED_AT=" + std::to_string(ms_since_boot()));
+    env.push_back("INIT_SELINUX_TOOK=0");
     return env;
 }
 
