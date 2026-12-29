@@ -478,6 +478,53 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     if (!is_regular_file(R + "/vendor/bin/hw/android.hardware.media.omx@1.0-service") &&
         !drop_vendor_hals(R, {"android.hardware.media.omx"}, error))
         return false;
+    // Android 10's linker reads its namespaces from /linkerconfig/ld.config.txt,
+    // which the image's own linkerconfig step writes in first stage - and this
+    // engine starts init at second stage, so nothing ever writes it. The 20 image
+    // survives that because it ships a prebuilt linker.config.pb; the 17.1 image
+    // has neither, only versioned sources under /system/etc. Copy the matching one
+    // into place, which is what linkerconfig would have done.
+    {
+        const std::string linker_dir = R + "/linkerconfig";
+        const std::string linker_cfg = linker_dir + "/ld.config.txt";
+        if (!is_regular_file(linker_cfg)) {
+            std::string sdk;
+            if (const auto bp = read_file(R + "/system/build.prop")) {
+                const std::string key = "ro.build.version.sdk=";
+                const size_t at = bp->find(key);
+                if (at != std::string::npos) {
+                    size_t end = bp->find('\n', at);
+                    if (end == std::string::npos) end = bp->size();
+                    sdk = bp->substr(at + key.size(), end - (at + key.size()));
+                }
+            }
+            std::string source;
+            if (!sdk.empty()) {
+                const std::string versioned = "/system/etc/ld.config." + sdk + ".txt";
+                if (is_regular_file(R + versioned)) source = versioned;
+            }
+            if (source.empty() && is_regular_file(R + "/system/etc/ld.config.txt")) {
+                source = "/system/etc/ld.config.txt";
+            }
+            if (!source.empty()) {
+                if (!mkdirs_or_fail(linker_dir, error) || !copy_mode(R + source, linker_cfg, 0644, error)) return false;
+            }
+        }
+        const std::string vndk = R + "/system/etc/ld.config.vndk_lite.txt";
+        if (is_regular_file(vndk) && !is_regular_file(linker_dir + "/ld.config.vndk_lite.txt") &&
+            !copy_mode(vndk, linker_dir + "/ld.config.vndk_lite.txt", 0644, error))
+            return false;
+    }
+    // init parses /system/etc/init/hw/init.rc and only that. LineageOS 20 has the
+    // file; Waydroid's Android 10 images keep the same file at the image root as
+    // /init.rc with no hw/ directory, so a 17.1 init would parse nothing at all.
+    {
+        const std::string hw_init = R + "/system/etc/init/hw/init.rc";
+        if (!is_regular_file(hw_init) && is_regular_file(R + "/init.rc")) {
+            if (!mkdirs_or_fail(R + "/system/etc/init/hw", error) || !copy_mode(R + "/init.rc", hw_init, 0644, error))
+                return false;
+        }
+    }
     if (!copy_mode(o.lib_dir + "/libvine_lmkd.so", R + "/system/bin/vine_lmkd", 0755, error)) return false;
     // vold mounts emulated storage only through FUSE: the shim fakes that
     // part over the binds vine-rootless.rc makes
