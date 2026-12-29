@@ -81,7 +81,7 @@ std::string with_service_option(const std::string& rc, const std::string& servic
 }
 
 // The rc that adapts init's services to an app sandbox
-std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb) {
+std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb, const std::string& linkerconfig) {
     std::string rc =
         // lmkd needs PSI or memcg, both closed to apps: vine_lmkd kills
         // by system_server's priorities, within the instance's RAM
@@ -120,6 +120,17 @@ std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb) {
         // is its own and 0700, or it never connects to vine_pulse
         "    chown audioserver audio /run/user/1000/pulse\n"
         "    chmod 0700 /run/user/1000/pulse\n";
+    if (!linkerconfig.empty()) {
+        // First stage runs this on a real device and it writes
+        // /linkerconfig/ld.config.txt, which tells the linker where vendor
+        // libraries live. We start init at second stage, so nothing ever writes
+        // it and every process logs "failed to find generated linker
+        // configuration" - which for a vendor library like vulkan.gfxstream.so
+        // is the difference between finding it and not. Run the image's own
+        // binary, the same way first stage does, rather than writing a config by
+        // hand.
+        rc += "    exec - root root -- " + linkerconfig + " --target /linkerconfig\n";
+    }
     if (gpu) {
         // gfxstream-vk talks to vine_kumquat over kumquat's socket
         rc += "    export VIRTGPU_KUMQUAT 1\n"
@@ -593,8 +604,15 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         !copy_mode(o.lib_dir + "/libvine_gralloc.so", hw + "/gralloc.default.so", 0644, error))
         return false;
     // $R/product is an absolute symlink, its files are in system/product
+    std::string linkerconfig;
+    for (const char* c : {"/system/bin/bootstrap/linkerconfig", "/system/bin/linkerconfig"}) {
+        if (is_regular_file(R + c)) {
+            linkerconfig = c;
+            break;
+        }
+    }
     const std::string product_init = R + "/system/product/etc/init";
-    if (!mkdirs_or_fail(product_init, error) || !write_mode(product_init + "/vine-rootless.rc", rootless_rc(own_audio_hal, o.gpu, o.ram_mb), 0644, error)) return false;
+    if (!mkdirs_or_fail(product_init, error) || !write_mode(product_init + "/vine-rootless.rc", rootless_rc(own_audio_hal, o.gpu, o.ram_mb, linkerconfig), 0644, error)) return false;
     // What this image actually ships, not what the newest one does. Waydroid's
     // Android 10 images (lineage 17.1) carry Mesa's GLES in
     // /vendor/lib64/egl/libGLES_mesa.so and no ANGLE, and their vendor image has

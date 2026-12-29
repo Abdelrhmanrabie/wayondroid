@@ -590,7 +590,9 @@ void Instance::poll() {
         kumquat_pid_ = -1;
         return fail("The GPU server exited (" + std::to_string(code) + ")");
     }
-    if (exited(pulse_pid_, nullptr)) pulse_pid_ = -1; // the guest goes on without sound
+    if (logcat_pid_ > 0 && exited(logcat_pid_, nullptr)) logcat_pid_ = -1;
+    if (pulse_pid_ > 0 && exited(pulse_pid_, nullptr)) pulse_pid_ = -1; // the guest goes on without sound
+    if (phase_ == Phase::Booting || phase_ == Phase::Up) start_logcat_capture();
     if (phase_ == Phase::Booting) {
         // A guest that stalls leaves no evidence unless it is collected while it
         // is still alive, and by then logcat has something to say.
@@ -625,6 +627,8 @@ void Instance::teardown() {
     reap(kumquat_pid_, SIGTERM, 2000);
     reap(wl_pid_, SIGTERM, 2000);
     reap(pulse_pid_, SIGTERM, 2000);
+    reap(logcat_pid_, SIGTERM, 1000);
+    logcat_pid_ = -1;
     for (pid_t& p : detached_) reap(p, SIGKILL, 1000);
     detached_.clear();
     if (input_fd_ >= 0) close(input_fd_);
@@ -772,13 +776,60 @@ bool Instance::send_input(const std::string& line) {
     return false;
 }
 
+bool Instance::start_logcat_capture() {
+    if (logcat_pid_ > 0) return true;
+    // logd may not be listening for the first second of init; retry, but not in
+    // a fork storm.
+    if (monotonic_ms() - logcat_started_ms_ < 2000) return false;
+    logcat_started_ms_ = monotonic_ms();
+    const std::string path = layout_.logs + "/logcat.txt";
+    struct stat st {};
+    if (stat(path.c_str(), &st) == 0 && st.st_size > 16 * 1024 * 1024) {
+        // A stalled boot can log for a long time; keep the stream bounded.
+        reap(logcat_pid_, SIGTERM, 1000);
+        logcat_pid_ = -1;
+        truncate(path.c_str(), 0);
+    }
+    const auto args = exec_argv({"logcat", "-v", "threadtime", "-b", "all"});
+    const auto env = guest_env();
+    const int out = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (out < 0) return false;
+    const pid_t pid = fork();
+    if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        const int null_in = open("/dev/null", O_RDONLY);
+        if (null_in >= 0) {
+            dup2(null_in, 0);
+            close(null_in);
+        }
+        dup2(out, 1);
+        const int null_err = open("/dev/null", O_WRONLY);
+        if (null_err >= 0) {
+            dup2(null_err, 2);
+            close(null_err);
+        }
+        close_other_fds();
+        if (chdir(layout_.rootfs.c_str()) != 0) _exit(126);
+        auto a = cstrings(args);
+        auto e = cstrings(env);
+        execve(a[0], a.data(), e.data());
+        _exit(127);
+    }
+    close(out);
+    if (pid < 0) return false;
+    logcat_pid_ = pid;
+    return true;
+}
+
 void Instance::capture_guest_diagnostics(const std::string& reason) {
     std::string status = "reason: " + reason + "\n";
 
     // logcat is the only place the framework says why it died. It answers while
     // the guest is up, even mid-boot, which is exactly when it is needed.
+    // A labelled snapshot at this moment, next to the continuous stream rather
+    // than over it.
     const ExecResult lc = exec({"logcat", "-d", "-t", "800", "-v", "threadtime"}, 15000);
-    const std::string logcat_path = layout_.logs + "/logcat.txt";
+    const std::string logcat_path = layout_.logs + "/logcat-tail.txt";
     if (!lc.output.empty()) {
         write_file(logcat_path, lc.output);
         status += "logcat: " + std::to_string(split_lines(lc.output).size()) + " line(s)\n";
@@ -857,7 +908,9 @@ std::string Instance::diagnostics() const {
     if (const auto status = read_file(layout_.logs + "/diagnostics.txt")) out += "\n--- capture\n" + *status;
     if (const auto exits = read_file(layout_.logs + "/guest-exits.txt")) out += "\n--- guest-exits\n" + *exits;
     if (const auto logcat = read_file(layout_.logs + "/logcat.txt"))
-        out += "\n--- logcat (tail)\n" + tail_of(*logcat, 120);
+        out += "\n--- logcat (last 150 lines of the stream)\n" + tail_of(*logcat, 150);
+    if (const auto snapshot = read_file(layout_.logs + "/logcat-tail.txt"))
+        out += "\n--- logcat at the failure\n" + tail_of(*snapshot, 80);
     if (DIR* d = opendir(layout_.logs.c_str())) {
         std::string newest;
         while (dirent* e = readdir(d)) {

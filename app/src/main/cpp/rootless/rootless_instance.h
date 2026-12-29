@@ -80,7 +80,12 @@ private:
     bool launch_init(std::string* error);
     std::vector<std::string> exec_argv(const std::vector<std::string>& argv) const;
     std::vector<std::string> guest_env() const;
+    // Continuous logcat, from init's first second: SurfaceFlinger's death is
+    // long before any tail we could ask for later.
+    bool start_logcat_capture();
     int64_t last_capture_ms_ = 0;
+    pid_t logcat_pid_ = -1;
+    int64_t logcat_started_ms_ = 0;
 
     InstanceConfig cfg_;
     Layout layout_;
