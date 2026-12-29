@@ -434,6 +434,10 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         if (!mkdirs_or_fail(dir, error)) return false;
     }
 
+    // What the host can do, in the log he shares: the ABI properties, the
+    // kernel's own view, and why a 32-bit guest binary fails regardless.
+    write_file(l.logs + "/host.txt", host_abi_report());
+
     // The previous boot's runtime state: the guest's /dev, tawcroot's
     // per-session store files (the ownership table stays), the boot signal
     for (const char* n : {"null", "zero", "random", "urandom", "kmsg"}) {

@@ -63,6 +63,12 @@ bool host_supports_aarch32();
 // Returns ABIs from ro.product.cpu.abilist.
 std::vector<std::string> host_abi_list();
 
+// The host's ABI facts as text, for the instance log: the abilist properties,
+// uname, the AArch32 sysctls, the kernel's CONFIG_COMPAT, and the engine's own
+// verdict - plus the reason a "supported" verdict still cannot run a 32-bit
+// guest binary (the loader is 64-bit ELF only).
+std::string host_abi_report();
+
 // Returns available RAM in megabytes.
 long available_ram_mb();
 

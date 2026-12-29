@@ -17,6 +17,8 @@
 #include <sys/wait.h>
 #include <sys/sysinfo.h>
 #include <sys/system_properties.h>
+#include <sys/utsname.h>
+#include <zlib.h>
 
 namespace vine {
 
@@ -320,6 +322,58 @@ bool terminate_gracefully(pid_t pid, int timeout_ms) {
 }
 
 // AArch32 detection, most to least reliable: abilist32 empty on arm64-only SoCs, abilist containing "armeabi", /proc/sys/abi/ compat knobs (CONFIG_COMPAT=y), cpuinfo aarch32_el0 flag (Linux 4.7+); all four negative means arm64-only and QEMU mode is required
+// One value out of the kernel's own config, via /proc/config.gz. "unknown" when
+// the kernel does not expose it (Android usually does).
+static std::string kernel_config_value(const char* key) {
+    gzFile f = gzopen("/proc/config.gz", "rb");
+    if (!f) return "unknown (/proc/config.gz not readable)";
+    const size_t key_len = strlen(key);
+    std::string found = "unknown";
+    char buf[512];
+    while (gzgets(f, buf, sizeof buf)) {
+        std::string line(buf);
+        if (line.compare(0, key_len, key) == 0 && line.size() > key_len && line[key_len] == '=') {
+            found = line.substr(key_len + 1);
+            while (!found.empty() && (found.back() == '\n' || found.back() == '\r')) found.pop_back();
+            break;
+        }
+    }
+    gzclose(f);
+    return found;
+}
+
+std::string host_abi_report() {
+    auto prop = [](const char* name) {
+        char buf[PROP_VALUE_MAX] = {};
+        __system_property_get(name, buf);
+        return std::string(buf);
+    };
+    std::ostringstream o;
+    o << "host abilist   = " << prop("ro.product.cpu.abilist") << "\n";
+    o << "host abilist32 = " << prop("ro.product.cpu.abilist32") << "\n";
+    o << "host abilist64 = " << prop("ro.product.cpu.abilist64") << "\n";
+    o << "host ro.zygote = " << prop("ro.zygote") << "\n";
+    struct utsname u {};
+    if (uname(&u) == 0) {
+        o << "uname          = " << u.sysname << " " << u.release << " " << u.machine << "\n";
+    }
+    std::string knobs;
+    for (const char* f : {"/proc/sys/abi/cp15_barrier_emulation", "/proc/sys/abi/setend_emulation",
+                          "/proc/sys/abi/swp_emulation"}) {
+        if (path_exists(f)) knobs += std::string(knobs.empty() ? "" : ", ") + f;
+    }
+    o << "aarch32 sysctl = " << (knobs.empty() ? "none (no /proc/sys/abi entries)" : knobs) << "\n";
+    o << "CONFIG_COMPAT  = " << kernel_config_value("CONFIG_COMPAT") << "\n";
+    o << "verdict        = " << (host_supports_aarch32() ? "supported" : "not supported") << "\n";
+    o << "\n";
+    o << "The guest runs inside tawcroot, which loads every executable itself and\n";
+    o << "only accepts 64-bit ELF (loader_elf.c rejects ELFCLASS32 with ENOEXEC\n";
+    o << "before any exec reaches the kernel). So a guest 32-bit binary fails with\n";
+    o << "'Exec format error' whatever the kernel above supports: a host verdict of\n";
+    o << "'supported' means the device can run 32-bit code, not that this engine can.\n";
+    return o.str();
+}
+
 bool host_supports_aarch32() {
     char buf[PROP_VALUE_MAX] = {};
 

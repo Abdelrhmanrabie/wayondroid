@@ -245,11 +245,24 @@ and the workflow runs it after `assembleDebug`.
 
 The 17.1 pair is a 64_32 build: `ro.zygote=zygote64_32`, `abilist`
 `arm64-v8a,armeabi-v7a,armeabi`, and `init.zygote64_32.rc` starts a second,
-32-bit zygote. On a phone whose kernel has no AArch32 (the A34's Dimensity 1080
-on One UI is one) every 32-bit binary fails with ENOEXEC, and
+32-bit zygote. Every 32-bit binary in the guest then fails with ENOEXEC and
 `zygote_secondary`'s own `onrestart restart zygote` kills the 64-bit zygote
-before boot finishes. The guest never gets past the splash, and the display
-connects but nothing draws.
+before boot finishes: the display connects, nothing ever draws.
+
+That ENOEXEC is not the kernel. The guest runs inside tawcroot, which traps
+every `execve` with seccomp and loads the executable itself: `loader_elf.c`
+returns `TAWC_ENOEXEC` for anything whose `EI_CLASS` is not `ELFCLASS64`, and
+`exec_handler.c` rejects an `e_machine` that is not the host's before that
+(`loader_elf.h`: "We only do 64-bit ELF - ELFCLASS32 is rejected at parse
+time"). The kernel never sees the 32-bit file, so its AArch32 support is
+irrelevant - and the host usually does support it: the engine's own
+`host_supports_aarch32()` said yes on the A34, which is why the 64-bit-only prep
+path never ran there. A phone that advertises `armeabi-v7a` and still cannot run
+`app_process32` inside the guest is showing the engine's limit, not the device's.
+
+`logs/host.txt`, written by every prep, records which of the two a given run is
+looking at: the host's abilist properties, `uname`, the AArch32 sysctls, the
+kernel's `CONFIG_COMPAT` from `/proc/config.gz`, and the verdict.
 
 `rom/patch_a10_64bit_only.py` fixes the image pair itself, with debugfs, at CI
 time:
@@ -266,8 +279,11 @@ time:
   (audio@2.0, camera.provider@2.4, cas@1.1, drm@1.0, media.omx@1.0).
 
 Consequence, and it is real: those subsystems do not exist on this build. The
-image has no 64-bit replacement for any of them, and media/camera/DRM are gone
-until an arm64-only image is built. Audio is not reachable either, because the
+image has no 64-bit replacement for any of them, so media/camera/DRM are gone
+until an arm64-only image is built - but this is not a cost the patch adds. Those
+binaries are 32-bit and could never exec under tawcroot; removing their service
+files only stops init restarting them every few seconds. Getting them back means
+a 32-bit ELF loader in the engine, not a different image. Audio is not reachable either, because the
 engine stages its own 64-bit audio HAL only when it finds a 32-bit
 `/vendor/bin/hw/android.hardware.audio.service`, a name this image does not use
 (it ships `android.hardware.audio@2.0-service`).
