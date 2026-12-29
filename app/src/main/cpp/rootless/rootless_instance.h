@@ -65,6 +65,11 @@ public:
     // One input line for vine_wl (input_lines.h)
     bool send_input(const std::string& line);
     std::string diagnostics() const;
+    // The guest's own account of a failure - logcat, the newest tombstone, the
+    // kernel's record of services dying - written into the instance's logs
+    // directory. Called while the guest is alive; after teardown there is
+    // nothing left to ask.
+    void capture_guest_diagnostics(const std::string& reason);
 
 private:
     enum class Phase { Idle, Preparing, WaitBinderd, Booting, Up };
@@ -75,6 +80,7 @@ private:
     bool launch_init(std::string* error);
     std::vector<std::string> exec_argv(const std::vector<std::string>& argv) const;
     std::vector<std::string> guest_env() const;
+    int64_t last_capture_ms_ = 0;
 
     InstanceConfig cfg_;
     Layout layout_;

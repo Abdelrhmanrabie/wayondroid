@@ -244,6 +244,32 @@ bool exited(pid_t pid, int* code) {
 }
 
 // The last `lines` lines of a file, NULs (kmsg records) as line breaks
+// The last n lines of a string already in memory
+std::string tail_of(const std::string& text, size_t lines) {
+    size_t at = text.size();
+    for (size_t i = 0; i < lines; ++i) {
+        if (at == 0) break;
+        const size_t nl = text.rfind('\n', at - 1);
+        if (nl == std::string::npos) {
+            at = 0;
+            break;
+        }
+        at = nl;
+    }
+    return at == 0 ? text : text.substr(at + 1);
+}
+
+// The first n lines of a string already in memory
+std::string head_of(const std::string& text, size_t lines) {
+    size_t at = 0;
+    for (size_t i = 0; i < lines; ++i) {
+        const size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) return text;
+        at = nl + 1;
+    }
+    return text.substr(0, at);
+}
+
 std::string tail_file(const std::string& path, size_t lines, size_t max_bytes = 65536) {
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return "";
@@ -566,10 +592,17 @@ void Instance::poll() {
     }
     if (exited(pulse_pid_, nullptr)) pulse_pid_ = -1; // the guest goes on without sound
     if (phase_ == Phase::Booting) {
+        // A guest that stalls leaves no evidence unless it is collected while it
+        // is still alive, and by then logcat has something to say.
+        if (monotonic_ms() - last_capture_ms_ > 10000) {
+            last_capture_ms_ = monotonic_ms();
+            capture_guest_diagnostics("still booting");
+        }
         if (path_exists(layout_.run + "/boot_completed")) {
             booted_ = true;
             phase_ = Phase::Up;
             if (state_ == State::Booting) state_ = State::Running;
+            capture_guest_diagnostics("booted");
         } else if (monotonic_ms() - phase_since_ms_ > (int64_t)cfg_.boot_timeout_s * 1000) {
             fail("Android did not finish booting in " + std::to_string(cfg_.boot_timeout_s) + " s");
         }
@@ -577,6 +610,8 @@ void Instance::poll() {
 }
 
 void Instance::fail(const std::string& why) {
+    // Before teardown: once the guest is gone there is nothing left to ask.
+    capture_guest_diagnostics(why);
     teardown();
     error_ = why;
     state_ = State::Error;
@@ -737,6 +772,74 @@ bool Instance::send_input(const std::string& line) {
     return false;
 }
 
+void Instance::capture_guest_diagnostics(const std::string& reason) {
+    std::string status = "reason: " + reason + "\n";
+
+    // logcat is the only place the framework says why it died. It answers while
+    // the guest is up, even mid-boot, which is exactly when it is needed.
+    const ExecResult lc = exec({"logcat", "-d", "-t", "800", "-v", "threadtime"}, 15000);
+    const std::string logcat_path = layout_.logs + "/logcat.txt";
+    if (!lc.output.empty()) {
+        write_file(logcat_path, lc.output);
+        status += "logcat: " + std::to_string(split_lines(lc.output).size()) + " line(s)\n";
+    } else {
+        std::string why = lc.error.empty() ? std::string() : "error: " + lc.error + "\n";
+        if (lc.timed_out) why += "the guest did not answer within 15 s\n";
+        write_file(logcat_path, "no logcat output\n" + why);
+        status += "logcat: EMPTY" + (lc.timed_out ? " (timed out)" : "") +
+                  (lc.error.empty() ? "" : " (" + lc.error + ")") + "\n";
+    }
+
+    // A native crash writes a tombstone into the guest's /data, which is this
+    // instance's data directory on the host.
+    const std::string tombstones = layout_.data + "/tombstones";
+    std::string newest;
+    time_t newest_time = 0;
+    if (DIR* d = opendir(tombstones.c_str())) {
+        while (dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.rfind("tombstone", 0) != 0) continue;
+            const std::string p = tombstones + "/" + n;
+            struct stat st {};
+            if (stat(p.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (newest.empty() || st.st_mtime >= newest_time) {
+                newest = p;
+                newest_time = st.st_mtime;
+            }
+        }
+        closedir(d);
+    }
+    if (!newest.empty()) {
+        const std::string name = newest.substr(newest.rfind('/') + 1);
+        if (const auto text = read_file(newest)) {
+            write_file(layout_.logs + "/tombstone-" + name + ".txt", *text);
+            status += "tombstone: " + name + ", " + std::to_string(text->size()) + " bytes\n";
+        } else {
+            status += "tombstone: " + name + " present but unreadable\n";
+        }
+    } else {
+        status += "tombstone: none in " + tombstones + "\n";
+    }
+
+    // The kernel log already records every service death; keep the lines that
+    // say which, so the reason does not have to be fished out of 6000 lines.
+    std::string hits;
+    if (const auto kmsg = read_file(layout_.rootfs + "/dev/kmsg")) {
+        for (const auto& line : split_lines(*kmsg)) {
+            if (line.find("exited") != std::string::npos || line.find("Abort message") != std::string::npos ||
+                line.find("SIGSEGV") != std::string::npos || line.find("SIGABRT") != std::string::npos ||
+                line.find("FATAL") != std::string::npos || line.find("died") != std::string::npos)
+                hits += line + "\n";
+        }
+        write_file(layout_.logs + "/guest-exits.txt", hits.empty() ? "no service exit in the kernel log\n" : hits);
+        status += "guest-exits: " + std::to_string(hits.empty() ? 0 : split_lines(hits).size()) + " line(s)\n";
+    } else {
+        status += "guest-exits: the kernel log is not readable\n";
+    }
+
+    write_file(layout_.logs + "/diagnostics.txt", status);
+}
+
 std::string Instance::diagnostics() const {
     std::string out = std::string("Engine: rootless (tawcroot)\nState: ") + state_name(state_) + (booted_ ? ", booted" : "") + "\n";
     if (!error_.empty()) out += "Error: " + error_ + "\n";
@@ -749,12 +852,22 @@ std::string Instance::diagnostics() const {
     }
     const std::string kmsg = tail_file(layout_.rootfs + "/dev/kmsg", 40);
     if (!kmsg.empty()) out += "\n--- kmsg\n" + kmsg;
-    // Not only when booted: a guest that stalls mid-boot is exactly when its
-    // logcat is the thing that says why, and by then init has been up for a
-    // while and can answer.
-    if (state_ == State::Running || state_ == State::Booting) {
-        const ExecResult r = exec({"logcat", "-d", "-t", "200", "-v", "brief"}, 8000);
-        if (!r.output.empty()) out += "\n--- logcat\n" + r.output;
+    // What the capture wrote, and whether it worked: an absent section is a
+    // failure of collection and says so, rather than looking like a quiet guest.
+    if (const auto status = read_file(layout_.logs + "/diagnostics.txt")) out += "\n--- capture\n" + *status;
+    if (const auto exits = read_file(layout_.logs + "/guest-exits.txt")) out += "\n--- guest-exits\n" + *exits;
+    if (const auto logcat = read_file(layout_.logs + "/logcat.txt"))
+        out += "\n--- logcat (tail)\n" + tail_of(*logcat, 120);
+    if (DIR* d = opendir(layout_.logs.c_str())) {
+        std::string newest;
+        while (dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.rfind("tombstone-", 0) == 0 && n.size() > 4 && n.compare(n.size() - 4, 4, ".txt") == 0) newest = n;
+        }
+        closedir(d);
+        if (!newest.empty()) {
+            if (const auto t = read_file(layout_.logs + "/" + newest)) out += "\n--- " + newest + "\n" + head_of(*t, 60);
+        }
     }
     return out;
 }
