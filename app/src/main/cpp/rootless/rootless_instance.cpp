@@ -794,9 +794,15 @@ bool Instance::start_logcat_capture() {
     const auto env = guest_env();
     const int out = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (out < 0) return false;
+    // A marker per start: an empty file is then visibly a capture that never
+    // wrote, rather than looking like a guest with nothing to say.
+    const std::string marker = "--- logcat stream started\n";
+    if (write(out, marker.data(), marker.size()) < 0) { /* the file is still usable */ }
     const pid_t pid = fork();
     if (pid == 0) {
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        // No PDEATHSIG here: it fires when the *thread* that forked exits, and
+        // poll() does not have to run on the same thread every time. teardown()
+        // kills this explicitly, and the guest dies with the instance anyway.
         const int null_in = open("/dev/null", O_RDONLY);
         if (null_in >= 0) {
             dup2(null_in, 0);
@@ -889,6 +895,12 @@ void Instance::capture_guest_diagnostics(const std::string& reason) {
     } else {
         status += "guest-exits: the kernel log is not readable\n";
     }
+
+    struct stat stream_st {};
+    if (stat((layout_.logs + "/logcat.txt").c_str(), &stream_st) == 0)
+        status += "stream: " + std::to_string(stream_st.st_size) + " bytes in logcat.txt\n";
+    else
+        status += "stream: logcat.txt does not exist\n";
 
     write_file(layout_.logs + "/diagnostics.txt", status);
 }

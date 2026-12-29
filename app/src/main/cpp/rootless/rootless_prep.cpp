@@ -119,7 +119,16 @@ std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb, const std::str
         // The audio HAL's libpulse takes PULSE_RUNTIME_PATH only when it
         // is its own and 0700, or it never connects to vine_pulse
         "    chown audioserver audio /run/user/1000/pulse\n"
-        "    chmod 0700 /run/user/1000/pulse\n";
+        "    chmod 0700 /run/user/1000/pulse\n"
+        // SurfaceFlinger's PDX display sockets live in /dev/socket/pdx/system/
+        // vr/display, and init's socket creation binds the path without creating
+        // the directory (init/util.cpp CreateSocket). On a device something else
+        // makes that tree; here nothing does, so SF's bind fails, it never
+        // registers with servicemanager, and system_server waits for it forever.
+        "    mkdir /dev/socket/pdx 0771 system system\n"
+        "    mkdir /dev/socket/pdx/system 0771 system system\n"
+        "    mkdir /dev/socket/pdx/system/vr 0771 system system\n"
+        "    mkdir /dev/socket/pdx/system/vr/display 0771 system graphics\n";
     if (!linkerconfig.empty()) {
         // First stage runs this on a real device and it writes
         // /linkerconfig/ld.config.txt, which tells the linker where vendor
