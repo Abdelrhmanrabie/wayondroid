@@ -550,3 +550,37 @@ dereference inside the guest's own `libEGL`) is downstream of this: the composer
 is the vendor image's `android.hardware.graphics.composer@2.1-service`, which we
 do not build, so it is not ours to guard - it goes away with a renderer that
 comes up.
+
+## It was never a hang: initRenderer returns null, and nobody was told
+
+With `ANDROID_EMU_RENDERER=host` in place the log finally says what happens:
+
+    gfxstream renderer from ANDROID_EMU_RENDERER=host
+    InitRenderer: initRenderer entering (1280x1024, flags 0x80000061)
+    InitRenderer: initRenderer returned null
+    GetRenderer: waiting for the frame buffer
+
+So the renderer fails, and `FrameBuffer::waitUntilInitialized()` - which has no
+timeout and can only be signalled by a renderer that exists - turns that failure
+into a minute-long wait. Two things follow, and both are in the tree now.
+
+`07-a-null-renderer-fails-instead-of-waiting.patch` returns from `GetRenderer`
+as soon as the renderer is null, so `stream_renderer_init` returns `-EINVAL`, the
+client's socket closes and the guest reports the failure in about a second.
+
+`11-surface-gfxstreams-own-errors.patch` installs the debug handler gfxstream
+reports through. Without one, every message was dropped, which is how a null
+renderer managed to fail without a single line. Its errors, warnings and info
+now land in `vine_kumquat.log` next to everything else, so the next failure says
+why - a missing extension, a feature the driver does not expose, or an object
+that could not be created.
+
+The probe now answers the extension question before the guest is involved: it
+prints every instance and device extension the driver offers, checks them
+against the set gfxstream enables at the pinned commit
+(`host/vulkan/vk_common_operations.cpp`: the five `VK_KHR_*_capabilities`/surface
+instance extensions, and `VK_KHR_swapchain`, `VK_KHR_external_memory`,
+`VK_KHR_external_memory_fd`, `VK_EXT_external_memory_dma_buf`,
+`VK_ANDROID_external_memory_android_hardware_buffer` at device level), creates a
+device with the ones that are present, and ends with either "device created with
+gfxstream's requirement set" or the names that are missing.

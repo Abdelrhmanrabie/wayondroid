@@ -25,7 +25,9 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace vine {
 namespace {
@@ -129,6 +131,10 @@ using PFN_eglCreateContext = EGLContext (*)(EGLDisplay, EGLConfig, EGLContext, c
 using PFN_eglDestroyContext = EGLBoolean (*)(EGLDisplay, EGLContext);
 using PFN_eglTerminate = EGLBoolean (*)(EGLDisplay);
 
+// VkExtensionProperties: char extensionName[256] then a uint32 specVersion.
+constexpr size_t kExtensionNameBytes = 256;
+constexpr size_t kExtensionBytes = kExtensionNameBytes + 4;
+
 using PFN_vkCreateInstance = VkResult (*)(const VkInstanceCreateInfo*, const void*, VkInstance*);
 using PFN_vkDestroyInstance = void (*)(VkInstance, const void*);
 using PFN_vkEnumeratePhysicalDevices = VkResult (*)(VkInstance, uint32_t*, VkPhysicalDevice*);
@@ -136,6 +142,8 @@ using PFN_vkGetPhysicalDeviceProperties = void (*)(VkPhysicalDevice, void*);
 using PFN_vkGetPhysicalDeviceQueueFamilyProperties = void (*)(VkPhysicalDevice, uint32_t*, void*);
 using PFN_vkCreateDevice = VkResult (*)(VkPhysicalDevice, const VkDeviceCreateInfo*, const void*, VkDevice*);
 using PFN_vkDestroyDevice = void (*)(VkDevice, const void*);
+using PFN_vkEnumerateInstanceExtensionProperties = VkResult (*)(const char*, uint32_t*, void*);
+using PFN_vkEnumerateDeviceExtensionProperties = VkResult (*)(VkPhysicalDevice, const char*, uint32_t*, void*);
 
 struct Log {
     std::mutex mutex;
@@ -276,6 +284,81 @@ void run(Log* log) {
         return;
     }
 
+    auto enumerate_instance_exts = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
+        dlsym(lib, "vkEnumerateInstanceExtensionProperties"));
+    auto enumerate_device_exts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+        dlsym(lib, "vkEnumerateDeviceExtensionProperties"));
+    if (enumerate_instance_exts == nullptr || enumerate_device_exts == nullptr) {
+        log->add("extension enumeration is missing from the loader, stopping");
+        destroy_instance(instance, nullptr);
+        return;
+    }
+
+    // What this driver offers at instance level, and what gfxstream asks for.
+    // The list is gfxstream's own, from host/vulkan/vk_common_operations.cpp at
+    // the pinned commit: the instance extensions it enables before it looks for
+    // a device.
+    const char* const kRequiredInstance[] = {
+        "VK_KHR_get_physical_device_properties2",
+        "VK_KHR_external_memory_capabilities",
+        "VK_KHR_external_semaphore_capabilities",
+        "VK_KHR_external_fence_capabilities",
+        "VK_KHR_surface",
+    };
+    uint32_t instance_ext_count = 0;
+    enumerate_instance_exts(nullptr, &instance_ext_count, nullptr);
+    std::vector<unsigned char> instance_ext_bytes(static_cast<size_t>(instance_ext_count) * kExtensionBytes);
+    if (instance_ext_count > 0) {
+        enumerate_instance_exts(nullptr, &instance_ext_count, instance_ext_bytes.data());
+    }
+    std::vector<std::string> instance_names;
+    for (uint32_t i = 0; i < instance_ext_count; ++i) {
+        const char* name = reinterpret_cast<const char*>(instance_ext_bytes.data() + i * kExtensionBytes);
+        instance_names.push_back(std::string(name, strnlen(name, kExtensionNameBytes)));
+        log->add("instance extension: " + instance_names.back());
+    }
+    auto has = [](const std::vector<std::string>& names, const char* needed) {
+        for (const auto& n : names) {
+            if (n == needed) return true;
+        }
+        return false;
+    };
+    std::string missing_instance;
+    for (const char* needed : kRequiredInstance) {
+        if (!has(instance_names, needed)) missing_instance += std::string(missing_instance.empty() ? "" : ", ") + needed;
+    }
+    log->add(missing_instance.empty() ? "gfxstream's instance extensions: all present"
+                                      : "gfxstream's instance extensions: MISSING " + missing_instance);
+
+    // The same at device level. swapchain, external memory and its fd and
+    // dma-buf forms, and the Android hardware buffer import, are the ones the
+    // renderer enables unconditionally or as soon as the driver reports them.
+    const char* const kRequiredDevice[] = {
+        "VK_KHR_swapchain",
+        "VK_KHR_external_memory",
+        "VK_KHR_external_memory_fd",
+        "VK_EXT_external_memory_dma_buf",
+        "VK_ANDROID_external_memory_android_hardware_buffer",
+    };
+    uint32_t device_ext_count = 0;
+    enumerate_device_exts(chosen, nullptr, &device_ext_count, nullptr);
+    std::vector<unsigned char> device_ext_bytes(static_cast<size_t>(device_ext_count) * kExtensionBytes);
+    if (device_ext_count > 0) {
+        enumerate_device_exts(chosen, nullptr, &device_ext_count, device_ext_bytes.data());
+    }
+    std::vector<std::string> device_names;
+    for (uint32_t i = 0; i < device_ext_count; ++i) {
+        const char* name = reinterpret_cast<const char*>(device_ext_bytes.data() + i * kExtensionBytes);
+        device_names.push_back(std::string(name, strnlen(name, kExtensionNameBytes)));
+        log->add("device extension: " + device_names.back());
+    }
+    std::string missing_device;
+    for (const char* needed : kRequiredDevice) {
+        if (!has(device_names, needed)) missing_device += std::string(missing_device.empty() ? "" : ", ") + needed;
+    }
+    log->add(missing_device.empty() ? "gfxstream's device extensions: all present"
+                                    : "gfxstream's device extensions: MISSING " + missing_device);
+
     uint32_t families = 0;
     log->add("vkGetPhysicalDeviceQueueFamilyProperties(count): entering");
     queue_families(chosen, &families, nullptr);
@@ -314,15 +397,29 @@ void run(Log* log) {
     queue_info.queueCount = 1;
     queue_info.pQueuePriorities = &priority;
 
+    std::vector<const char*> enabled_device_extensions;
+    for (const char* needed : kRequiredDevice) {
+        if (has(device_names, needed)) enabled_device_extensions.push_back(needed);
+    }
     VkDeviceCreateInfo device_info{};
     device_info.sType = kDeviceCreate;
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    device_info.enabledExtensionCount = static_cast<uint32_t>(enabled_device_extensions.size());
+    device_info.ppEnabledExtensionNames = enabled_device_extensions.empty() ? nullptr : enabled_device_extensions.data();
 
     VkDevice device = nullptr;
     log->add("vkCreateDevice: entering (family " + std::to_string(graphics_family) + ")");
     const VkResult device_created = create_device(chosen, &device_info, nullptr, &device);
-    log->add("vkCreateDevice: " + result_name(device_created));
+    log->add("vkCreateDevice: " + result_name(device_created) + " with " +
+             std::to_string(enabled_device_extensions.size()) + " extension(s) from gfxstream's set");
+    if (device_created == 0) {
+        log->add("device created with gfxstream's requirement set");
+    } else if (!missing_device.empty()) {
+        log->add("device creation failed, and the driver is missing: " + missing_device);
+    } else {
+        log->add("device creation failed although every extension gfxstream asks for is present");
+    }
     if (device_created == 0 && device != nullptr) {
         log->add("tearing down");
         destroy_device(device, nullptr);

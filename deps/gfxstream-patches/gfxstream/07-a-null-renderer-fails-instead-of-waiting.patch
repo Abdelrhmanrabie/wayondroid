@@ -1,0 +1,35 @@
+From: tawc
+Origin: own
+
+A renderer that failed to initialise must fail, not wait.
+
+InitRenderer can return null - a missing extension, a feature the driver does
+not expose - and GetRenderer then calls FrameBuffer::waitUntilInitialized(),
+which upstream has no timeout on and which can only ever be signalled by a
+renderer that exists. On the phone this turned a silent failure into a
+minute-long hang with no line saying why, and the guest waited in recvmsg for
+a reply that was never coming.
+
+With this, a null renderer returns from GetRenderer immediately, so
+stream_renderer_init returns -EINVAL, the client's socket closes, and the
+guest's Vulkan HAL reports the failure in its own log within a second.
+
+diff --git a/host/virtio_gpu_gfxstream_renderer.cpp b/host/virtio_gpu_gfxstream_renderer.cpp
+index cc09d2ec..7eed365a 100644
+--- a/host/virtio_gpu_gfxstream_renderer.cpp
++++ b/host/virtio_gpu_gfxstream_renderer.cpp
+@@ -331,6 +331,14 @@ RendererPtr GetRenderer(uint32_t displayWidth,
+         renderer = InitRenderer(displayWidth, displayHeight, rendererFlags, features);
+     }
+ 
++    // tawc: a null renderer means it never initialised, and the frame buffer can
++    // only be initialised by a renderer that exists. Waiting here turns a
++    // failure into a hang; say so and let the caller report it instead.
++    if (!renderer) {
++        fprintf(stderr, "kumquat: gfxstream GetRenderer: no renderer, not waiting for the frame buffer\n");
++        return nullptr;
++    }
++
+     // tawc: this wait has no timeout upstream, so a renderer that failed to
+     // initialise shows up as a hang here rather than as an error.
+     fprintf(stderr, "kumquat: gfxstream GetRenderer: waiting for the frame buffer\n");

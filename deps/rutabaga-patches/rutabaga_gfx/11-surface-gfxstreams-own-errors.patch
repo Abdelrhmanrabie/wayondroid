@@ -1,0 +1,63 @@
+From: tawc
+Origin: own
+
+Surface gfxstream's own error output instead of dropping it.
+
+gfxstream reports every failure through a debug handler that the embedder
+installs (stream_renderer_param DEBUG_CALLBACK -> RutabagaCookie's
+debug_handler). With none installed, every message is dropped, which is how a
+renderer that returned null managed to do so without a single line saying why
+- and it is why the last three rounds could not see the cause.
+
+This installs a handler that mirrors each message into the server's log,
+tagged error, warning or info, with the message decoded from the C string.
+After it, an initRenderer that fails says why: the missing extension, the
+feature the driver does not expose, or the object that could not be created.
+
+diff --git a/kumquat/server/src/kumquat_gpu/mod.rs b/kumquat/server/src/kumquat_gpu/mod.rs
+index 7f09a2c..9aa83ba 100644
+--- a/kumquat/server/src/kumquat_gpu/mod.rs
++++ b/kumquat/server/src/kumquat_gpu/mod.rs
+@@ -28,6 +28,10 @@ use rutabaga_gfx::ResourceCreate3D;
+ use rutabaga_gfx::ResourceCreateBlob;
+ use rutabaga_gfx::Rutabaga;
+ use rutabaga_gfx::RutabagaBuilder;
++use rutabaga_gfx::RutabagaDebug;
++use rutabaga_gfx::RutabagaDebugHandler;
++use rutabaga_gfx::RUTABAGA_DEBUG_ERROR;
++use rutabaga_gfx::RUTABAGA_DEBUG_WARNING;
+ use rutabaga_gfx::RutabagaError;
+ use rutabaga_gfx::RutabagaFence;
+ use rutabaga_gfx::RutabagaFenceHandler;
+@@ -136,11 +140,31 @@ impl KumquatGpu {
+         };
+ 
+         build_step(2, "fence handler ready; RutabagaBuilder::build (gfxstream host renderer, Vulkan, EGL)");
++        // tawc-fork: gfxstream reports through a debug handler, and with none
++        // installed its messages are dropped - which is why a renderer that
++        // failed to initialise returned null without a single line saying why.
++        // Mirror every message into the log.
++        let debug_handler = RutabagaDebugHandler::new(move |debug: RutabagaDebug| {
++            let kind = match debug.debug_type {
++                RUTABAGA_DEBUG_ERROR => "error",
++                RUTABAGA_DEBUG_WARNING => "warning",
++                _ => "info",
++            };
++            let message = if debug.message.is_null() {
++                String::from("(no message)")
++            } else {
++                unsafe { std::ffi::CStr::from_ptr(debug.message) }
++                    .to_string_lossy()
++                    .into_owned()
++            };
++            eprintln!("kumquat: gfxstream {}: {}", kind, message);
++        });
+         let rutabaga = RutabagaBuilder::new(capset_mask, fence_handler)
+             .set_use_external_blob(true)
+             .set_use_egl(true)
+             .set_wsi(RutabagaWsi::Surfaceless)
+             .set_renderer_features(renderer_features_opt)
++            .set_debug_handler(Some(debug_handler))
+             .build()?;
+ 
+         build_step(4, "renderer built");
