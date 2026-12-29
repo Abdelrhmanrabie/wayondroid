@@ -1,0 +1,139 @@
+name: Magisk .vrom
+
+# Builds a Wayondroid .vrom that carries Magisk, from the vanilla Waydroid
+# images, and hands it over as a release asset (one click, resumable) and as
+# a workflow artifact.
+#
+# It also starts by itself when this file or tools/magisk/ lands on main, so a
+# plain push is enough. Actions -> "Magisk .vrom" -> Run workflow does the same
+# with different inputs (another Magisk APK, an existing .vrom, another name).
+#
+# The work happens here and not on the phone because patching an ext4 image
+# means mounting it, which needs root. A Linux runner writes into the image
+# with debugfs instead: no mount, no root (tools/magisk/vrom-magisk.py).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/magisk-vrom.yml'
+      - 'tools/magisk/**'
+  workflow_dispatch:
+    inputs:
+      magisk_apk:
+        description: 'Magisk APK URL (official or Kitsune Mask)'
+        required: true
+        default: 'https://github.com/topjohnwu/Magisk/releases/download/v29.0/Magisk-v29.0.apk'
+      source_vrom:
+        description: 'Patch this .vrom instead of the vanilla images (URL, optional)'
+        required: false
+        default: ''
+      name:
+        description: 'The ROM name the app shows (also the file name)'
+        required: false
+        default: 'lineage20-magisk'
+      tag:
+        description: 'Release tag to attach the .vrom to (empty: artifact only)'
+        required: false
+        default: 'magisk-vrom'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: magisk-vrom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # A push run has no inputs, so every input falls back to its default here.
+      NAME: ${{ inputs.name || 'lineage20-magisk' }}
+      APK_URL: ${{ inputs.magisk_apk || 'https://github.com/topjohnwu/Magisk/releases/download/v29.0/Magisk-v29.0.apk' }}
+      SRC: ${{ inputs.source_vrom || '' }}
+      TAG: ${{ inputs.tag || 'magisk-vrom' }}
+      ROM: work/${{ inputs.name || 'lineage20-magisk' }}.vrom
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs python3 unzip curl
+          debugfs -V | head -1
+
+      - name: Get an existing .vrom, or the vanilla images
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          if [ -n "$SRC" ]; then
+            curl -fSL --retry 3 --retry-delay 5 -o work/source.vrom "$SRC"
+            ls -l work/source.vrom
+            exit 0
+          fi
+          python3 tools/magisk/ota-urls.py system vendor | tee work/images.tsv
+          while IFS="$(printf '\t')" read -r name filename url; do
+            echo "== $name: $filename"
+            curl -fSL --retry 3 --retry-delay 5 -o "work/$name.zip" "$url"
+            unzip -o -q "work/$name.zip" -d work
+          done < work/images.tsv
+          ls -l work/*.img
+
+      - name: Get the Magisk APK
+        run: |
+          set -euo pipefail
+          curl -fSL --retry 3 --retry-delay 5 -o work/magisk.apk "$APK_URL"
+          python3 -c "import zipfile; z=zipfile.ZipFile('work/magisk.apk'); print('APK entries:', len(z.namelist()))"
+
+      - name: Inject Magisk
+        run: |
+          set -euo pipefail
+          if [ -f work/source.vrom ]; then
+            python3 tools/magisk/vrom-magisk.py --rom work/source.vrom --apk work/magisk.apk \
+              -o "$ROM" --name "$NAME"
+          else
+            python3 tools/magisk/vrom-magisk.py --system work/system.img --vendor work/vendor.img \
+              --apk work/magisk.apk -o "$ROM" --name "$NAME"
+          fi
+
+      - name: Check the file before handing it over
+        run: |
+          set -euo pipefail
+          ls -l "$ROM"
+          python3 tools/magisk/check-vrom.py "$ROM"
+          # A release asset is capped at 2 GiB, so say it here rather than
+          # after a long upload.
+          bytes=$(stat -c %s "$ROM")
+          echo "size: $bytes bytes"
+          if [ "$bytes" -ge 2147483648 ]; then
+            echo "::warning::larger than 2 GiB: the release asset will be refused, the artifact still works"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        # The release asset above is the path he should use: a single file,
+        # resumable, and inside GitHub's 2 GiB per-asset limit. The artifact
+        # is a convenience and is allowed to fail rather than take the job
+        # down with it on a future, larger image.
+        continue-on-error: true
+        with:
+          name: magisk-vrom
+          path: work/*.vrom
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Attach it to a release
+        if: env.TAG != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.NAME }}
+          body: |
+            A Wayondroid .vrom with Magisk injected into its system image by
+            tools/magisk/vrom-magisk.py.
+
+            Nothing in it has booted. The image is checked file by file - paths,
+            modes, ownership, contents, and the SHA-256 the manifest states -
+            and whether magiskd starts is what a phone has to answer.
+          files: work/*.vrom
+          fail_on_unmatched_files: true
