@@ -67,6 +67,66 @@ bool mkdirs_or_fail(const std::string& path, std::string* error) {
     return mkdirs(path) || fail(error, "could not create " + path);
 }
 
+// Text replace that does nothing when `from` is absent, so every call is safe on
+// an image that does not carry the line.
+void replace_once(std::string* text, const std::string& from, const std::string& to) {
+    const size_t at = text->find(from);
+    if (at != std::string::npos) text->replace(at, from.size(), to);
+}
+
+// init stops dead in post-fs-data on this guest: the last thing it logs is the
+// keystore2 earlyBootEnded exec, then no service is ever started again (not even
+// logd-reinit or zygote). Two things in that action can only hurt in a
+// container. /data here is a userspace mount, not a block device: fscrypt
+// ioctls on it come back ENOTSUP (the same "Operation not supported on
+// transport endpoint" that restorecon and fchmodat already report), and an
+// `mkdir ... encryption=Require` line whose directory does not exist yet goes
+// through init's policy install, which is exactly the step the log stops at
+// after the earlyBootEnded exec. There is no fscrypt key and no keymaster in
+// this guest, so none of those policies can ever be used: they become
+// encryption=None, and the properties region gets kmsg markers so the next
+// bundle names the exact command if something still blocks.
+std::string patch_init_rc_for_container(std::string text) {
+    if (text.find("wayondroid: post-fs-data") != std::string::npos) return text;
+    size_t at = 0;
+    while ((at = text.find(" encryption=Require", at)) != std::string::npos)
+        text.replace(at, 19, " encryption=None");
+    at = 0;
+    while ((at = text.find(" encryption=DeleteIfNecessary", at)) != std::string::npos)
+        text.replace(at, 29, " encryption=None");
+    replace_once(&text, "\n    mark_post_data\n",
+                 "\n    write /dev/kmsg \"wayondroid: post-fs-data entered\"\n"
+                 "    mark_post_data\n");
+    replace_once(&text, "\n    exec - system system -- /system/bin/vdc keymaster earlyBootEnded\n",
+                 "\n"
+                 "    write /dev/kmsg \"wayondroid: before exec keymaster earlyBootEnded\"\n"
+                 "    exec - system system -- /system/bin/vdc keymaster earlyBootEnded\n"
+                 "    write /dev/kmsg \"wayondroid: after exec keymaster earlyBootEnded\"\n");
+    replace_once(&text, "\n    load_persist_props\n",
+                 "\n"
+                 "    write /dev/kmsg \"wayondroid: before load_persist_props\"\n"
+                 "    load_persist_props\n"
+                 "    write /dev/kmsg \"wayondroid: after load_persist_props\"\n");
+    replace_once(&text, "\n    trigger load_persist_props_action\n",
+                 "\n"
+                 "    write /dev/kmsg \"wayondroid: before trigger load_persist_props_action\"\n"
+                 "    trigger load_persist_props_action\n"
+                 "    write /dev/kmsg \"wayondroid: after trigger load_persist_props_action\"\n");
+    replace_once(&text, "\n    restart apexd\n",
+                 "\n"
+                 "    write /dev/kmsg \"wayondroid: before restart apexd\"\n"
+                 "    restart apexd\n"
+                 "    write /dev/kmsg \"wayondroid: after restart apexd\"\n");
+    replace_once(&text, "\non zygote-start && property:ro.crypto.state=unencrypted\n",
+                 "\n"
+                 "on zygote-start && property:ro.crypto.state=unencrypted\n"
+                 "    write /dev/kmsg \"wayondroid: zygote-start (unencrypted)\"\n");
+    replace_once(&text, "\non zygote-start && property:ro.crypto.state=unsupported\n",
+                 "\non zygote-start && property:ro.crypto.state=unsupported\n"
+                 "    write /dev/kmsg \"wayondroid: zygote-start (unsupported)\"\n");
+    return text;
+}
+
 // `rc` with `option` added to `service`'s definition (after its
 // backslash-continued first line); unchanged if it has no such service
 std::string with_service_option(const std::string& rc, const std::string& service, const std::string& option) {
@@ -106,6 +166,21 @@ std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb, const std::str
         // starts it by name, so `disabled` alone is not enough)
         "service statsd /apex/com.android.os.statsd/bin/statsd\n"
         "    class main\n"
+        "    disabled\n"
+        "    oneshot\n"
+        "    override\n"
+        "\n"
+        // mdnsd is network discovery with nothing to discover in a container,
+        // and it is the one guest process that trips tawcroot's fd numbering:
+        // the engine hands out fds at or above its reserved floor (1000), mdnsd
+        // puts one in FD_SET, and bionic's __FD_SET_chk aborts it (two
+        // tombstones in the bundle, both __FD_SET_chk). The name resolves to a
+        // stub that exits, so a client that asks init to start it gets a
+        // service that is gone instead of one that aborts on every start.
+        "service mdnsd /system/bin/sh -c \"exit 0\"\n"
+        "    class main\n"
+        "    user mdnsr\n"
+        "    group inet\n"
         "    disabled\n"
         "    oneshot\n"
         "    override\n"
@@ -588,6 +663,27 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
                     fputs(("could not stage " + hw_init + ": " + why + "\n").c_str(), f);
                     fclose(f);
                 }
+            }
+        }
+    }
+    // The guest's own init.rc, made container-safe (see
+    // patch_init_rc_for_container). Best effort: an image whose init.rc we cannot
+    // rewrite still boots, it just stops where it stops, so a failure is recorded
+    // in the logs rather than taking the instance down.
+    {
+        const std::string hw_init = R + "/system/etc/init/hw/init.rc";
+        const std::string note = l.logs + "/init-rc.txt";
+        if (const auto text = read_file(hw_init)) {
+            const std::string patched = patch_init_rc_for_container(*text);
+            const bool changed = patched != *text;
+            std::string why;
+            if (changed && !write_mode(hw_init, patched, 0644, &why)) {
+                if (FILE* f = fopen(note.c_str(), "a"))
+                    fprintf(f, "could not patch %s: %s\n", hw_init.c_str(), why.c_str());
+                if (f) fclose(f);
+            } else if (FILE* f = fopen(note.c_str(), "a")) {
+                fprintf(f, "%s %s\n", changed ? "patched" : "already patched", hw_init.c_str());
+                fclose(f);
             }
         }
     }

@@ -292,3 +292,69 @@ The engine's own prep does the same 64-bit-only rewriting when it detects a host
 without AArch32 (`props_64bit_only`, `zygote64_rc`, `drop_32bit_services`), and
 now looks for the zygote rc in either layout. Doing it in the image as well
 means the artifact is correct whatever the host detection decides.
+
+## Where a boot stops dead, and the two container-hostile steps
+
+A 20.0 run with the GPU on reaches `post-fs-data` and then nothing: the last
+line init writes is the completion of
+
+    exec 8 (/system/bin/vdc keymaster earlyBootEnded)
+
+and no service is ever started again - not `logd-reinit`, not `apexd`'s
+restart, not `zygote`. `surfaceflinger` therefore never registers, which is what
+`system_server`'s watchdog reports. Reading the log correctly matters here: init
+logs a command only when it *fails* or when it starts a service, so a silent
+`guest-kmsg` does not mean init is idle, it means init is executing commands that
+succeed. The last thing it says before the silence is
+`Couldn't load property file '/data/local.prop'`, which init reaches at
+`init.rc:718` (`load_persist_props`); everything after that line is either
+silent-success or blocked.
+
+`/data` in this guest is a userspace mount, not a block device. The kernel says
+so in the same log: `restorecon /data` and `chmod 0770 /cache` both fail with
+`Operation not supported on transport endpoint` (ENOTSUP), the answer a
+userspace filesystem gives for an xattr or ioctl it does not implement. That
+makes init's `mkdir ... encryption=Require` lines the only blocking candidates in
+that region: each one asks the filesystem for an fscrypt policy, the mount does
+not support fscrypt, and the request has nowhere to go. There is also no fscrypt
+key and no working keymaster in this guest (`vdc keymaster earlyBootEnded` fails
+with `-68`), so no policy init installs could ever be used.
+
+`patch_init_rc_for_container()` in `rootless_prep.cpp` therefore rewrites the
+image's own `/system/etc/init/hw/init.rc` at prep time:
+
+- every `encryption=Require` and `encryption=DeleteIfNecessary` becomes
+  `encryption=None`, so init never asks a userspace mount for a policy;
+- kmsg markers are written around `mark_post_data`, the keymaster exec,
+  `load_persist_props`, the `load_persist_props_action` trigger and
+  `restart apexd`, and at both `on zygote-start` sections, so the next bundle
+  names the exact command instead of ending in silence;
+- nothing else in the file changes, and the rewrite is idempotent (a second prep
+  sees its own marker and leaves the file alone). What happened is recorded in
+  `logs/init-rc.txt`.
+
+The markers are the honest part of this fix: the ENOTSUP evidence points at the
+fscrypt lines, but only the next `guest-kmsg` can say which command was last. If
+the bundle comes back with `after restart apexd` and `zygote-start` and still no
+zygote, the stall is past this action and belongs to the next one.
+
+## mdnsd, and guest fds above FD_SETSIZE
+
+Two tombstones in the same bundle are `mdnsd` aborting in bionic's
+`__FD_SET_chk`: it hands `select()` an fd of 1024 or more. The fd is not mdnsd's
+own - it is tawcroot's numbering. `TAWCROOT_RESERVED_FD_BASE` is 1000
+(`tawcroot/include/fdtab.h`) and `tawcroot_fd_reserve()` moves fds up to that
+floor with `F_DUPFD_CLOEXEC`, so a guest process can be handed a descriptor in
+the 1000+ range; the SIGSYS handler protects that range precisely because the
+guest is expected to see it. Any guest library built with `_FORTIFY_SOURCE` that
+puts such an fd into an `fd_set` aborts instead of returning `EBADF`, and mdnsd
+does exactly that.
+
+mdnsd is mDNS discovery: in a container with no network discovery to do, it
+cannot do anything useful, and it was the only process observed tripping the
+limit. The injected rc now overrides the service with a stub
+(`/system/bin/sh -c "exit 0"`), so a client that asks init to start it gets a
+service that exits instead of one that aborts on every start. The underlying
+engine behaviour is unchanged and still worth fixing properly: a guest-visible fd
+should be handed out below `FD_SETSIZE`, either by lowering the reserved floor or
+by duplicating a reserved fd back down before returning it to the guest.
