@@ -159,6 +159,87 @@ def sha256_of(path):
     return h.hexdigest()
 
 
+def ext4_info(path):
+    """The handful of dumpe2fs fields worth printing around a resize."""
+    out = subprocess.run(["dumpe2fs", "-h", path], capture_output=True, text=True).stdout
+    info = {}
+    for line in out.splitlines():
+        if ":" in line:
+            key, value = line.split(":", 1)
+            info[key.strip()] = value.strip()
+    return info
+
+
+def run_logged(cmd):
+    """Runs a command and prints everything it said, then its exit code.
+
+    resize2fs and e2fsck report the reason they refused on stdout/stderr, and a
+    captured-and-discarded stderr is how a CI job fails with nothing to read.
+    """
+    print("+ " + " ".join(cmd), flush=True)
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    for stream in (p.stdout, p.stderr):
+        if stream.strip():
+            print("  " + stream.strip().replace("\n", "\n  "), flush=True)
+    print("  -> exit %d" % p.returncode, flush=True)
+    return p
+
+
+def detach(path):
+    """Detaches the image from any loop device first.
+
+    Nothing in this workflow mounts or loops these images, but a loop device
+    left behind by anything else makes resize2fs read the wrong size and refuse
+    for a reason that has nothing to do with the filesystem.
+    """
+    p = subprocess.run(["losetup", "-j", path], capture_output=True, text=True)
+    for line in p.stdout.splitlines():
+        device = line.split(":", 1)[0].strip()
+        if not device:
+            continue
+        print("shrink:   %s is attached to %s; detaching it first" % (path, device), flush=True)
+        run_logged(["umount", device])
+        run_logged(["losetup", "-d", device])
+
+
+def shrink_image(path):
+    """Shrinks the ext4 to its minimum, logging every step.
+
+    Best effort on purpose: the trimmed filesystem is already a correct ROM, so
+    a resize2fs that refuses costs download size, not the build. A filesystem
+    that comes out of the resize broken is the one case that fails, because a
+    smaller broken image is worse than a bigger working one.
+    """
+    info = ext4_info(path)
+    st = Path(path).stat()
+    before = st.st_size
+    print("shrink:   %d bytes apparent, %d bytes on disk, %s blocks of %s, %s free"
+          % (before, st.st_blocks * 512, info.get("Block count"), info.get("Block size"),
+             info.get("Free blocks")), flush=True)
+    detach(path)
+    p = run_logged(["e2fsck", "-f", "-y", path])
+    if p.returncode not in (0, 1):
+        print("shrink:   e2fsck exit %d, so the filesystem is not being resized; "
+              "keeping the trimmed size (%d bytes)" % (p.returncode, before), flush=True)
+        return before, before
+    p = run_logged(["resize2fs", "-M", path])
+    if p.returncode != 0:
+        print("shrink:   resize2fs refused (exit %d); keeping the trimmed size "
+              "(%d bytes). The .vrom is bigger than it could be, and it is still "
+              "a correct one." % (p.returncode, before), flush=True)
+        return before, before
+    after = Path(path).stat().st_size
+    info = ext4_info(path)
+    print("shrink:   %d -> %d bytes on disk, now %s blocks of %s, %s free"
+          % (before, after, info.get("Block count"), info.get("Block size"),
+             info.get("Free blocks")), flush=True)
+    p = run_logged(["e2fsck", "-f", "-n", path])
+    if p.returncode not in (0, 1):
+        die("the shrunken filesystem does not check clean (e2fsck exit %d); "
+            "a smaller broken image is worse than a bigger working one" % p.returncode)
+    return before, after
+
+
 def ensure_space(path, need=96 << 20):
     """Grows the image when its filesystem has no room left.
 
@@ -481,13 +562,7 @@ def main():
         checks, problems = verify(image, payload, added)
 
         if args.shrink:
-            before = Path(members["system.img"]).stat().st_size
-            subprocess.run(["e2fsck", "-fy", members["system.img"]], capture_output=True, text=True)
-            p = subprocess.run(["resize2fs", "-M", members["system.img"]],
-                               capture_output=True, text=True)
-            if p.returncode != 0:
-                die("could not shrink the system image:\n%s%s" % (p.stdout[-2000:], p.stderr[-2000:]))
-            print("shrunk:   %d -> %d bytes on disk" % (before, Path(members["system.img"]).stat().st_size))
+            shrink_image(members["system.img"])
 
         system_sha = sha256_of(members["system.img"])
         system_size = Path(members["system.img"]).stat().st_size

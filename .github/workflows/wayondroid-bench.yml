@@ -214,13 +214,19 @@ jobs:
         with:
           fetch-depth: 1
 
+      # No pipes here on purpose. `debugfs -V | head -1` under `set -o pipefail`
+      # is a failing step: head closes the pipe after its line, debugfs gets
+      # SIGPIPE, and the pipeline exits 141 - which is exactly how the first run
+      # of this job died before it touched an image.
       - name: e2fsprogs and python3
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq e2fsprogs python3
-          debugfs -V | head -1
-          resize2fs -V 2>&1 | head -1
+          command -v debugfs resize2fs e2fsck dumpe2fs
+          debugfs -V || true
+          e2fsck -V || true
+          python3 -V
 
       - name: Waydroid OTA images (vanilla system + mainline vendor)
         run: |
@@ -240,8 +246,11 @@ jobs:
       - name: Trim the system image
         run: |
           set -euo pipefail
-          python3 rom/slim_a13.py --system images/system.img | tee slim.txt
+          set -x
+          python3 rom/slim_a13.py --system images/system.img > slim.txt
+          cat slim.txt
           test -s slim.txt
+          e2fsck -f -n images/system.img
 
       - name: Get the Magisk APK
         run: |
@@ -252,6 +261,7 @@ jobs:
       - name: Inject Magisk, shrink, pack the .vrom
         run: |
           set -euo pipefail
+          set -x
           python3 rom/magisk_inject.py \
             --system images/system.img --vendor images/vendor.img \
             --apk Magisk.apk -o "$VROM" \
@@ -264,6 +274,7 @@ jobs:
       - name: Check the file before handing it over
         run: |
           set -euo pipefail
+          set -x
           python3 rom/check_vrom.py "$VROM"
           stat -c '%s %n' "$VROM"
           sha256sum "$VROM"

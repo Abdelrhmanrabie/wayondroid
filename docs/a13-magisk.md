@@ -29,6 +29,12 @@ difference is not a mistake: what is removed is mostly APKs, apexes and fonts,
 and those are already packed tight enough that deflate had been squeezing them
 about 2.3:1. Removing 320 MB of them removes 125 MB of the compressed file.
 
+The shrink is best effort: `rom/magisk_inject.py` runs `e2fsck -f`, detaches the
+image from any loop device, runs `resize2fs -M`, reads the resulting block count
+back and checks the filesystem again - printing every command and its exit code.
+If `resize2fs` refuses, the job keeps the trimmed size and carries on, and the
+`.vrom` is about 290 MB bigger rather than the build failing.
+
 ## What goes, and why
 
 | path | bytes | reason |
