@@ -89,48 +89,79 @@ If `resize2fs` refuses, the job keeps the trimmed size and carries on, and the
   boot risk for 21 MB.
 - **The vendor image.** Untouched: it is where the GPU work lives.
 
-## Magisk: what is proven, and what is not
+## Magisk: what the first boot showed
 
-What goes in (the waydroid-magisk mechanism, which is the one known to work
-inside Waydroid's LineageOS images):
+The first build of this image booted - diagnostics said "reason: booted", no
+tombstones, no ANR - with the GPU toggle off, and Magisk did not come up. The
+guest's kmsg had three lines and nothing else:
 
-- `/sbin` made a real directory (the image has it as a symlink to `/system/bin`,
-  which magiskd refuses as its tmp dir), with `magisk` and its `su`,
-  `resetprop` and `magiskpolicy` applets, and `/sbin/.magisk`;
-- the payload and the official APK in `/system/etc/init/magisk/`, with
-  `install.sh` filling `/data/adb` at every boot and `install-app.sh` installing
-  the Magisk app once;
-- `/system/etc/init/magisk.rc`, which init parses because it is a directory of
-  rc files, running `magisk --post-fs-data`, `--service`, `--boot-complete` and
-  `--zygote-restart` at the stages this ROM already has, as `u:r:su:s0`.
+```
+init: Service 'exec 21 (/sbin/magisk --service)'  exited with status 255 ... 0.063s
+init: Service 'exec 26 (/sbin/magisk --boot-complete)' exited with status 255 ... 0.043s
+init: Service 'exec 27 (/system/bin/sh /system/etc/init/magisk/install-app.sh)' exited with status 255 ... 0.077s
+```
 
-Checked offline, against the real images:
+255 in 43-77 ms is not a hang and not a seclabel denial. An init exec service
+has no stdout and no stderr, so everything magisk said was dropped, and the
+payload failed before it did anything.
 
-- the image's `plat_sepolicy.cil` has `(type su)`, `(roletype object_r su)`,
-  `(allow init su (process (transition)))` and `(typepermissive su)`, so the
-  label init runs Magisk under is reachable and unconfined;
-- `/system/etc/init` is a real directory with 100-odd rc files, including
-  Waydroid's own `init.waydroid.rc` in the same shape;
-- magiskd from the APK is ELF64 PIE, interpreter `/system/bin/linker64`, and
-  `liblog`, `libc`, `libm`, `libdl` are all in the image;
-- `rom/magisk_inject.py` re-reads every path it wrote (73 checks: contents,
-  modes, ownership, the symlinks, `/sbin` being a real directory), and
-  `rom/check_vrom.py` reads the packed `.vrom` back and matches both members
-  against the manifest.
+What the evidence points at, in order of confidence:
 
-Not proven, because it needs a phone: that init reaches `post-fs-data` in this
-instance, that magiskd comes up, that `su -c id` answers root, and whether the
-app's module overlay works - Magisk modules that replace files under `/system`
-need bind mounts, and the rootless engine emulates mounts in userspace. Root and
-the module *store* do not depend on that; overlaying a module onto `/system`
-does, and it is the part most likely to disappoint. Zygisk is in the same
-bucket: the app's toggle is there and the rc asks for the zygote restart, but
-nothing here has proven the injection lands.
+1. **The trigger callbacks are not daemon starts.** The binary's own help lists
+   `--[init trigger] callback on init triggers. Valid triggers: post-fs-data,
+   service, boot-complete, zygote-restart` and separately
+   `--daemon  manually start magisk daemon`. In a real boot magiskinit starts
+   the daemon; nothing in this image runs magiskinit, so a callback that finds
+   no daemon can only fail. The first build never tried `--daemon` at all.
+2. **Even a started daemon needs a tmpfs and a mount namespace.** The binary
+   carries `Start daemon on magisk tmpfs` and `The kernel does not support
+   mount namespace`. This engine says of itself
+   (`docs/tawcroot/overview.md:219`) that it does not provide pid, mount or user
+   namespaces, and of `mount` (`docs/tawcroot/path-translation.md:626`, `:1012`)
+   that mounts are path translations which "most will fail at the kernel layer"
+   and that real filesystem mounts are unsupported.
 
-If Magisk turns out not to come up, the honest fallback is not a smaller Magisk:
-it is this same image with `--seclabel` dropped and the rc's `exec` lines turned
-into plain `service` blocks, which is a two-line change in `rom/magisk_inject.py`
-(`MAGISK_RC`) and does not touch the trimming at all.
+If the second point holds, a genuinely full Magisk cannot work in this engine:
+root and module overlays are the same mechanism, and it is the mechanism the
+engine does not have. What can work is a root shell the app itself provides,
+because the app already owns every file in the instance. That is the honest
+answer to give, not a smaller Magisk that half works.
+
+## What this build does about it
+
+`/system/etc/init/magisk/boot.sh` now sits between init and every Magisk stage,
+so the next run answers the question instead of raising it again:
+
+- **Nothing is dropped.** Each stage's output goes to `/data/magisk-boot.log`,
+  to `/dev/kmsg` (logd mirrors it into logcat as `kernel`), and to logcat
+  directly through `/system/bin/log`, with a `MAGISK[<stage>]` prefix. The
+  all-logs export already carries logcat, so the daemon's own words arrive.
+- **It asks the two questions the daemon cannot answer for itself:** whether
+  `unshare -m` works here and whether a tmpfs can be mounted, each logged with
+  its exit code and its error.
+- **It tries both entry points:** `magisk --post-fs-data`, then `magisk --path`
+  and `-V` (which report the tmp path and whether a daemon answers), then
+  `timeout 8 magisk --daemon`, then `--path` and `-V` again.
+- **It exits 0 whatever happened,** with the real status in the log, so a
+  Magisk problem no longer looks like an init failure.
+- `install-app.sh` no longer sends `pm install`'s output to `/dev/null`; its
+  error text is logged the same way.
+
+What the next log will say, in the `MAGISK[...]` lines: `run /system/bin/toybox
+unshare -m ... -> rc=`, `run /system/bin/toybox mount -t tmpfs ... -> rc=`, and
+`run /sbin/magisk --daemon -> rc=`. Two non-zero probes and a 255 daemon is the
+answer above, confirmed; a working `unshare` would mean the daemon can be
+started and the rest is ordinary Magisk debugging.
+
+### The other three failing services
+
+`statsd` (exit 1), `exec 23 /system/bin/extra_free_kbytes.sh 8760` (exit 1) and
+`logd-auditctl` (exit 1) are AOSP services, not ours, and the guest booted with
+all three failing. `statsd` exits 1 when it cannot reach the linker config, and
+this image ships no `/system/etc/ld.config*.txt` at all (checked in the vanilla
+image, so it is not the trim). The other two write to `/proc/sys` and to the
+audit netlink, which the container does not expose. None of them affect boot;
+they are noise, and they stay.
 
 ## Changing the balance
 

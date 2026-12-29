@@ -66,40 +66,123 @@ INIT_RC = "/system/etc/init/magisk.rc"
 MAGISK_RC = """\
 # Magisk, inside a Wayondroid virtual phone.
 #
-# Written by tools/magisk/vrom-magisk.py. init parses every .rc in
+# Written by rom/magisk_inject.py. init parses every .rc in
 # /system/etc/init, so the image's own init.rc is untouched.
 #
-# /sbin/.magisk or /debug_ramdisk/.magisk is the tmp directory magiskd
-# looks for first (get_magisk_tmp in Magisk's native/src/core/utils.cpp,
-# which tests /debug_ramdisk first and /sbin second). Both are created:
-# /debug_ramdisk only needs /, which the instance always owns, while /sbin
-# exists only because this ROM injects it. Whichever is found first is where
-# magiskd keeps its sockets and its module mirror. /data/adb is this
-# instance's own, so install.sh fills it at every boot instead of shipping
-# it in the image.
+# Every stage goes through boot.sh, and not straight to /sbin/magisk, for one
+# reason: an init exec service has no stdout and no stderr, so the first run of
+# this ROM reported "exited with status 255" three times and said nothing about
+# why. boot.sh copies the daemon's own words to /data/magisk-boot.log, to
+# /dev/kmsg and to logcat, and exits 0 whatever happened, so a Magisk problem
+# stops looking like an init failure.
+#
+# /sbin/.magisk or /debug_ramdisk/.magisk is the tmp directory magiskd looks
+# for first (get_magisk_tmp in Magisk's native/src/core/utils.cpp, which tests
+# /debug_ramdisk first and /sbin second). Both are created here, because this
+# ROM injects /sbin itself. /data/adb is this instance's own, so install.sh
+# fills it at every boot instead of shipping it in the image.
 
 on post-fs-data
     mkdir /debug_ramdisk/.magisk 0700
     mkdir /sbin/.magisk 0700
-    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/install.sh
-    exec u:r:su:s0 root root -- {init_dir}/magiskpolicy --live --magisk "allow * magisk_file lnk_file *"
-    exec u:r:su:s0 root root -- /sbin/magisk --post-fs-data
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh post-fs-data
 
 on property:vold.decrypt=trigger_restart_framework
-    exec u:r:su:s0 root root -- /sbin/magisk --service
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh service
 
 on nonencrypted
-    exec u:r:su:s0 root root -- /sbin/magisk --service
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh service
 
 on property:sys.boot_completed=1
-    exec u:r:su:s0 root root -- /sbin/magisk --boot-complete
-    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/install-app.sh
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh boot-complete
 
 on property:init.svc.zygote=restarting
-    exec u:r:su:s0 root root -- /sbin/magisk --zygote-restart
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh zygote-restart
 
 on property:init.svc.zygote=stopped
-    exec u:r:su:s0 root root -- /sbin/magisk --zygote-restart
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh zygote-restart
+"""
+
+BOOT_SH = """\
+#!/system/bin/sh
+# One door for every Magisk stage, so the daemon's own words survive.
+#
+# init runs an exec service with no stdout and no stderr. That is why the first
+# build of this ROM reported three bare "exited with status 255" lines: magisk
+# said something, and init dropped it. Everything here is written to three
+# places instead - /data/magisk-boot.log in the instance's own data, /dev/kmsg
+# (which logd mirrors into logcat as "kernel"), and logcat directly through
+# /system/bin/log - and the script exits 0 whatever happened, so the real
+# status is in the log rather than in an init failure line.
+#
+# It also asks two questions the daemon cannot answer for itself: can this
+# engine make a mount namespace (unshare -m), and can it mount a tmpfs. Magisk
+# needs both, and the engine's own docs say it provides neither.
+
+M={init_dir}
+LOG=/data/magisk-boot.log
+stage="$1"
+LAST=0
+mkdir -p /data/adb 2>/dev/null
+
+say() {{
+    echo "MAGISK[$stage] $*" >>"$LOG" 2>/dev/null
+    [ -w /dev/kmsg ] && echo "<6>MAGISK[$stage]: $*" >/dev/kmsg 2>/dev/null
+    /system/bin/log -t "MAGISK_$stage" "$*" 2>/dev/null
+    return 0
+}}
+
+run() {{
+    out=$("$@" 2>&1)
+    LAST=$?
+    say "run $* -> rc=$LAST"
+    [ -n "$out" ] && printf '%s\\n' "$out" | while IFS= read -r line; do say "  | $line"; done
+    return 0
+}}
+
+say "=== start id=$(id 2>&1) ctx=$(cat /proc/self/attr/current 2>&1)"
+say "MAGISKTMP=${{MAGISKTMP-<unset>}}"
+say "sbin=$(ls -ld /sbin 2>&1)"
+say "sbin/.magisk=$(ls -ld /sbin/.magisk 2>&1)"
+say "debug_ramdisk/.magisk=$(ls -ld /debug_ramdisk/.magisk 2>&1)"
+say "data/adb=$(ls -ld /data/adb 2>&1)"
+say "mounts=$(grep -E ' (/|/data|/sbin|/system|/dev) ' /proc/mounts 2>&1 | tr '\\n' ' ')"
+
+case "$stage" in
+  post-fs-data)
+    run /sbin/magisk -c
+    run /sbin/magisk --path
+    run /system/bin/toybox unshare -m /system/bin/true
+    mkdir -p /data/adb/mountprobe 2>/dev/null
+    run /system/bin/toybox mount -t tmpfs none /data/adb/mountprobe
+    run /system/bin/toybox umount /data/adb/mountprobe
+    run /system/bin/sh "$M/install.sh"
+    run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
+    run /sbin/magisk --post-fs-data
+    run /sbin/magisk --path
+    run /sbin/magisk -V
+    # The trigger callbacks above reach a running daemon; --daemon is the entry
+    # point the binary's own help names for starting one. Bounded, because a
+    # daemon that does not fork would otherwise hold post-fs-data open.
+    run /system/bin/timeout 8 /sbin/magisk --daemon
+    run /sbin/magisk --path
+    run /sbin/magisk -V
+    ;;
+  service)
+    run /sbin/magisk --service
+    run /sbin/magisk -V
+    ;;
+  boot-complete)
+    run /sbin/magisk --boot-complete
+    run /system/bin/sh "$M/install-app.sh"
+    ;;
+  zygote-restart)
+    run /sbin/magisk --zygote-restart
+    ;;
+esac
+
+say "=== end last rc=$LAST"
+exit 0
 """
 
 INSTALL_SH = """\
@@ -140,7 +223,13 @@ INSTALL_APP_SH = """\
 M={init_dir}
 [ -f "$M/magisk.apk" ] || exit 0
 [ -f /data/adb/magisk/.app-installed ] && exit 0
-pm install -r "$M/magisk.apk" >/dev/null 2>&1 && touch /data/adb/magisk/.app-installed
+# pm's own output is the only thing that says why an install failed, so it is
+# printed for boot.sh to log rather than sent to /dev/null.
+pm install -r "$M/magisk.apk" 2>&1
+rc=$?
+[ "$rc" -eq 0 ] && touch /data/adb/magisk/.app-installed
+echo "install-app: pm install rc=$rc"
+exit 0
 """
 
 
@@ -385,6 +474,11 @@ def inject(image, payload, workdir, rc_text):
     install.write_text(INSTALL_SH.format(init_dir=INIT_DIR))
     image.install_file(str(install), "%s/install.sh" % INIT_DIR, 0o755)
     added.append("%s/install.sh" % INIT_DIR)
+
+    boot = Path(workdir) / "boot.sh"
+    boot.write_text(BOOT_SH.format(init_dir=INIT_DIR))
+    image.install_file(str(boot), "%s/boot.sh" % INIT_DIR, 0o755)
+    added.append("%s/boot.sh" % INIT_DIR)
 
     app = Path(workdir) / "install-app.sh"
     app.write_text(INSTALL_APP_SH.format(init_dir=INIT_DIR))
