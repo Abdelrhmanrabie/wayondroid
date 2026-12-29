@@ -43,6 +43,7 @@ fun InstanceDetailScreen(
     onBack: () -> Unit,
     onLaunch: (String) -> Unit,
     onDeleted: () -> Unit,
+    onLogs: (String) -> Unit,
     modifier: Modifier = Modifier,
     vm: InstanceDetailViewModel = hiltViewModel(),
 ) {
@@ -111,6 +112,10 @@ fun InstanceDetailScreen(
             DetailRow("Root access", if (instance.isRooted) "Enabled" else "Disabled")
             DetailRow("Created", DateFormat.getDateTimeInstance().format(Date(instance.createdAt)))
             DetailRow("Last used", DateFormat.getDateTimeInstance().format(Date(instance.lastUsedAt)))
+
+            OutlinedButton(onClick = { onLogs(instance.id) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Logs")
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (instance.status == VMStatus.STOPPED || instance.status == VMStatus.ERROR) {
