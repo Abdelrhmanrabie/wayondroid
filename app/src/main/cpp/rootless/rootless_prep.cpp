@@ -164,10 +164,11 @@ std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb) {
 // android_wlegl, so frames stay on the GPU. zygote must not preload the
 // driver, or its kumquat socket leaks into every fork and zygote's fd
 // check aborts.
-std::string waydroid_prop(int dpi, bool gpu) {
+std::string waydroid_prop(int dpi, bool gpu, const std::string& egl_driver, const std::string& vulkan_driver) {
     return std::string(gpu ? "ro.hardware.gralloc=vine\n" : "ro.hardware.gralloc=default\n") +
-           "ro.hardware.egl=angle\n" +
-           (gpu ? "ro.hardware.vulkan=gfxstream\nro.vendor.vine.gpu=1\nro.zygote.disable_gl_preload=true\n" : "ro.hardware.vulkan=lvp\n") +
+           "ro.hardware.egl=" + egl_driver + "\n" +
+           (gpu ? "ro.hardware.vulkan=gfxstream\nro.vendor.vine.gpu=1\nro.zygote.disable_gl_preload=true\n"
+                : (vulkan_driver.empty() ? "" : "ro.hardware.vulkan=" + vulkan_driver + "\n")) +
            "sys.use_memfd=true\n"
            // Codec2 takes linear buffers from DMA-BUF heaps, which apps
            // can't open: gralloc blobs instead (ION | BUFFERQUEUE | BLOB)
@@ -501,7 +502,23 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // $R/product is an absolute symlink, its files are in system/product
     const std::string product_init = R + "/system/product/etc/init";
     if (!mkdirs_or_fail(product_init, error) || !write_mode(product_init + "/vine-rootless.rc", rootless_rc(own_audio_hal, o.gpu, o.ram_mb), 0644, error)) return false;
-    if (!write_mode(R + "/vendor/waydroid.prop", waydroid_prop(o.dpi, o.gpu), 0644, error)) return false;
+    // What this image actually ships, not what the newest one does. Waydroid's
+    // Android 10 images (lineage 17.1) carry Mesa's GLES in
+    // /vendor/lib64/egl/libGLES_mesa.so and no ANGLE, and their vendor image has
+    // no Vulkan ICD at all: the properties written for LineageOS 20 would point
+    // the guest at drivers that are not there, and GL would never come up.
+    std::string egl_driver = "angle";
+    if (!is_regular_file(R + "/vendor/lib64/egl/libEGL_angle.so") &&
+        !is_regular_file(R + "/system/lib64/egl/libEGL_angle.so") &&
+        (is_regular_file(R + "/vendor/lib64/egl/libGLES_mesa.so") ||
+         is_regular_file(R + "/vendor/lib64/egl/libEGL_mesa.so"))) {
+        egl_driver = "mesa";
+    }
+    std::string vulkan_driver;
+    if (!o.gpu && (is_regular_file(hw + "/vulkan.lvp.so") || is_regular_file(R + "/system/lib64/hw/vulkan.lvp.so"))) {
+        vulkan_driver = "lvp";
+    }
+    if (!write_mode(R + "/vendor/waydroid.prop", waydroid_prop(o.dpi, o.gpu, egl_driver, vulkan_driver), 0644, error)) return false;
     if (o.gpu && (!copy_mode(o.lib_dir + "/libvine_vk_gfxstream.so", hw + "/vulkan.gfxstream.so", 0644, error) ||
                   !copy_mode(o.lib_dir + "/libvine_gralloc.so", hw + "/gralloc.vine.so", 0644, error)))
         return false;
