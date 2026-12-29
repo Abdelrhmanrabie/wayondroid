@@ -203,6 +203,16 @@ jobs:
   # work is stuck. Separate job, separate artifact, so it cannot disturb the 20
   # build. These images come from build.lolinet.com, not the waydroid OTA index:
   # the index stopped carrying 17.1.
+  # Android 10 (LineageOS 17.1) from Waydroid's own arm64 images, the newest
+  # MAINLINE pair: 20220723. SourceForge serves them through a mirror redirect,
+  # so the sha256 of each zip is checked before anything is unpacked - a mirror
+  # that hands back a truncated or different file must not become a ROM.
+  # MAINLINE, not HALIUM_10: the engine's 20 build is MAINLINE.
+  #
+  # Known and deliberate: these images ship SwiftShader's EGL and Mesa's GLES in
+  # /vendor/lib64/egl and no ANGLE, and their /etc/vulkan/icd.d does not exist.
+  # So the guest's GL runs on the CPU here; the ANGLE-on-gfxstream path the 20
+  # build uses is not in this image. This job produces the honest vanilla build.
   rom-a10:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -213,15 +223,19 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: LineageOS 17.1 images (Android 10, arm64)
+      - name: LineageOS 17.1 images (Android 10, arm64, MAINLINE)
         run: |
           set -euo pipefail
-          base=https://build.lolinet.com/file/lineage/waydroid_arm64
           mkdir -p images-a10
           fetch() {
-            name="$1"; file="$2"
-            echo "$name <- $base/$file"
-            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "images-a10/$name.zip" "$base/$file"
+            name="$1"; url="$2"; want="$3"
+            echo "$name <- $url"
+            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "images-a10/$name.zip" "$url"
+            got=$(sha256sum "images-a10/$name.zip" | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "ERROR: $name.zip sha256 $got, expected $want" >&2
+              exit 1
+            fi
             unzip -tq "images-a10/$name.zip"
             unzip -oq "images-a10/$name.zip" -d images-a10
             rm -f "images-a10/$name.zip"
@@ -235,8 +249,12 @@ jobs:
               exit 1
             fi
           }
-          fetch system lineage-17.1-20210821-VANILLA-waydroid_arm64-system.zip
-          fetch vendor lineage-17.1-20210821-MAINLINE-waydroid_arm64-vendor.zip
+          fetch system \
+            "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-17.1-20220723-VANILLA-waydroid_arm64-system.zip/download" \
+            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91"
+          fetch vendor \
+            "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-17.1-20220723-MAINLINE-waydroid_arm64-vendor.zip/download" \
+            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21"
           ls -l images-a10
 
       - name: Pack the Android 10 .vrom

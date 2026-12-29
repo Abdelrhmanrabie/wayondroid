@@ -507,13 +507,19 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // /vendor/lib64/egl/libGLES_mesa.so and no ANGLE, and their vendor image has
     // no Vulkan ICD at all: the properties written for LineageOS 20 would point
     // the guest at drivers that are not there, and GL would never come up.
-    std::string egl_driver = "angle";
-    if (!is_regular_file(R + "/vendor/lib64/egl/libEGL_angle.so") &&
-        !is_regular_file(R + "/system/lib64/egl/libEGL_angle.so") &&
-        (is_regular_file(R + "/vendor/lib64/egl/libGLES_mesa.so") ||
-         is_regular_file(R + "/vendor/lib64/egl/libEGL_mesa.so"))) {
-        egl_driver = "mesa";
+    // The EGL driver the image actually carries: Android's loader opens
+    // libEGL_<ro.hardware.egl>.so from the vendor partition. LineageOS 20 ships
+    // ANGLE; Waydroid's 17.1 images ship SwiftShader's EGL and Mesa's GLES and
+    // no ANGLE at all, so "angle" there means no EGL and no GL.
+    std::string egl_driver;
+    for (const char* candidate : {"angle", "swiftshader", "mesa"}) {
+        const std::string name = std::string("libEGL_") + candidate + ".so";
+        if (is_regular_file(R + "/vendor/lib64/egl/" + name) || is_regular_file(R + "/system/lib64/egl/" + name)) {
+            egl_driver = candidate;
+            break;
+        }
     }
+    if (egl_driver.empty()) egl_driver = "angle";
     std::string vulkan_driver;
     if (!o.gpu && (is_regular_file(hw + "/vulkan.lvp.so") || is_regular_file(R + "/system/lib64/hw/vulkan.lvp.so"))) {
         vulkan_driver = "lvp";
