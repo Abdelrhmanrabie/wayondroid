@@ -53,7 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -104,18 +107,6 @@ fun VMDisplayScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier =
     val guestAspect = if (vm.guestWidth > 0 && vm.guestHeight > 0) vm.guestWidth.toFloat() / vm.guestHeight else 9f / 16f
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        if (vm.fpsText.isNotEmpty()) {
-            Text(
-                text = vm.fpsText,
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-            )
-        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -175,6 +166,29 @@ fun VMDisplayScreen(instanceId: String, onBack: () -> Unit, modifier: Modifier =
             showHint = navButtons == NavButtonsMode.HIDDEN,
             onClose = onBack,
         )
+
+        // The guest draws into a SurfaceView, which punches a transparent hole in
+        // this window: a sibling composable drawn over it is discarded with the
+        // rest of the window in that rectangle, wherever it sits in the Box. So the
+        // counter gets its own window, which is composited above the guest.
+        // It says "fps --" while it has nothing yet, so a screenshot always shows
+        // whether the overlay is there at all.
+        if (vm.isActive) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(16, 16),
+                properties = PopupProperties(focusable = false),
+            ) {
+                Text(
+                    text = vm.fpsText.ifEmpty { "fps --" },
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
+        }
     }
 }
 
