@@ -1,0 +1,66 @@
+From: tawc
+Origin: own
+
+Say which Vulkan entry point is missing when the dispatch table is empty.
+
+"Dispatch is invalid" is the whole message upstream, and it covers three
+possibilities at once: the library was never opened, it opened but exports no
+loader entry points, or it exports them and they returned nothing. On the
+phone the staged Mali driver dlopened cleanly, was logged as "Added library",
+and then produced an empty table with no line saying why.
+
+Two lines now close that: vkDispatchValid prints the three pointers it checks
+when they are all null, and SharedLibraries::dlsym says so explicitly when a
+loaded library exports neither vkGetInstanceProcAddr nor
+vk_icdGetInstanceProcAddr - which means it is neither a loader nor an ICD,
+whatever its filename says.
+
+diff --git a/host/vulkan/vulkan_dispatch.cpp b/host/vulkan/vulkan_dispatch.cpp
+index 4a64b48d..367b893a 100644
+--- a/host/vulkan/vulkan_dispatch.cpp
++++ b/host/vulkan/vulkan_dispatch.cpp
+@@ -12,6 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++#include <cstdio>
+ #include "vulkan_dispatch.h"
+ 
+ #include "gfxstream/shared_library.h"
+@@ -262,6 +263,13 @@ class SharedLibraries {
+             if (funcPtr) {
+                 return funcPtr;
+             }
++        } else {
++            // tawc: the library loaded and exports neither entry point: it is not
++            // a Vulkan loader and not an ICD, whatever its name says.
++            fprintf(stderr,
++                    "kumquat: gfxstream library exports neither vkGetInstanceProcAddr nor "
++                    "vk_icdGetInstanceProcAddr, so %s cannot resolve\n",
++                    name);
+         }
+ 
+         return nullptr;
+@@ -490,8 +498,20 @@ VulkanDispatch* vkDispatch(bool forTesting) {
+ }
+ 
+ bool vkDispatchValid(const VulkanDispatch* vk) {
+-    return vk->vkEnumerateInstanceExtensionProperties != nullptr ||
+-           vk->vkGetInstanceProcAddr != nullptr || vk->vkGetDeviceProcAddr != nullptr;
++    const bool valid = vk->vkEnumerateInstanceExtensionProperties != nullptr ||
++                       vk->vkGetInstanceProcAddr != nullptr || vk->vkGetDeviceProcAddr != nullptr;
++    // tawc: "Dispatch is invalid" on its own says nothing about which entry
++    // point was missing, and that is the whole question when a driver was
++    // dlopened successfully and still produced no table.
++    if (!valid) {
++        fprintf(stderr,
++                "kumquat: gfxstream dispatch is empty: vkEnumerateInstanceExtensionProperties=%p "
++                "vkGetInstanceProcAddr=%p vkGetDeviceProcAddr=%p\n",
++                reinterpret_cast<const void*>(vk->vkEnumerateInstanceExtensionProperties),
++                reinterpret_cast<const void*>(vk->vkGetInstanceProcAddr),
++                reinterpret_cast<const void*>(vk->vkGetDeviceProcAddr));
++    }
++    return valid;
+ }
+ 
+ }  // namespace vk

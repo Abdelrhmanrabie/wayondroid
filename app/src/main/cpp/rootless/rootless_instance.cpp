@@ -440,7 +440,25 @@ bool Instance::launch_services(std::string* error) {
             note += probe_staged_driver(staged, driver) + "\n";
         }
         std::vector<std::string> kumquat_env;
-        if (!driver.empty()) kumquat_env.push_back("ANDROID_EMU_VK_LOADER_PATH=" + driver);
+        // gfxstream takes ANDROID_EMU_VK_LOADER_PATH to be a *loader*, and a raw
+        // vendor driver is not one: pointed at the staged copy it dlopens, is
+        // logged as "Added library", and then finds no dispatch table at all
+        // ("Dispatch is invalid"). The platform loader is a loader, it is the one
+        // the probe already brought an instance, a device and an EGL context up
+        // through, and it finds the vendor ICD itself.
+        const char* const platform_loader = "/system/lib64/libvulkan.so";
+        std::string loader_path;
+        if (is_regular_file(platform_loader)) {
+            loader_path = platform_loader;
+        } else if (!stage.source.empty() && is_regular_file(stage.source)) {
+            loader_path = stage.source;
+        } else {
+            loader_path = driver;
+        }
+        if (!loader_path.empty()) {
+            kumquat_env.push_back("ANDROID_EMU_VK_LOADER_PATH=" + loader_path);
+            note += "loader: " + loader_path + "\n";
+        }
         // A driver loaded from a private copy needs its own vendor dependencies
         // from that copy: the app's namespace cannot see /vendor/lib64, and the
         // linker does not look in the library's own directory. The directory

@@ -584,3 +584,29 @@ instance extensions, and `VK_KHR_swapchain`, `VK_KHR_external_memory`,
 `VK_ANDROID_external_memory_android_hardware_buffer` at device level), creates a
 device with the ones that are present, and ends with either "device created with
 gfxstream's requirement set" or the names that are missing.
+
+## The dispatch table was empty because we gave gfxstream a driver, not a loader
+
+With gfxstream's own errors in the log the failure is exact:
+
+    gfxstream info: SharedLibrary::open for [.../rootless/vkicd/vulkan.mali.so]
+    gfxstream info: Added library: .../rootless/vkicd/vulkan.mali.so
+    gfxstream error: [vk_common_operations.cpp(771)] Dispatch is invalid.
+
+The GPU server was launched with `ANDROID_EMU_VK_LOADER_PATH` pointing at the
+staged copy of the vendor driver. gfxstream treats that variable as the path of
+a *loader*, and a raw ICD is not one: it dlopened, was logged as added, and
+exported none of `vkEnumerateInstanceExtensionProperties`, `vkGetInstanceProcAddr`
+or `vkGetDeviceProcAddr`, so every dispatch slot stayed null.
+
+The platform loader is a loader, and it is the one the probe already brought an
+instance, a physical device, a logical device and an EGL context up through: it
+reads `/vendor/etc/vulkan/icd.d` and opens the vendor driver itself, in the same
+process. `launch_services` now prefers `/system/lib64/libvulkan.so`, falls back
+to the vendor driver's own path, and only then to the staged copy, and records
+which one it chose in `logs/vulkan-driver.txt`.
+
+`08-name-the-missing-dispatch-entry-point.patch` makes the failure say which
+part is missing next time: `vkDispatchValid` prints the three pointers it checks
+when they are all null, and `SharedLibraries::dlsym` says so explicitly when a
+loaded library exports neither loader entry point.
