@@ -182,169 +182,112 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  # The fallback: Android 10 (LineageOS 17.1) from Waydroid's own arm64 images.
-  # Android 10's SurfaceFlinger draws through OpenGL ES and gfxstream's GL paths
-  # are its oldest, while Android 13 leans on Vulkan - which is where the Mali ICD
-  # work is stuck. Separate job, separate artifact, so it cannot disturb the 20
-  # build. These images come from build.lolinet.com, not the waydroid OTA index:
-  # the index stopped carrying 17.1.
-  # Android 10 (LineageOS 17.1) from Waydroid's own arm64 images, the newest
-  # MAINLINE pair: 20220723. SourceForge serves them through a mirror redirect,
-  # so the sha256 of each zip is checked before anything is unpacked - a mirror
-  # that hands back a truncated or different file must not become a ROM.
-  # MAINLINE, not HALIUM_10: the engine's 20 build is MAINLINE.
+  # Android 13 with Magisk, in place of the two Android 10 jobs that used to be
+  # here. The 17.1 pair is gone: its SurfaceFlinger draws through gfxstream's
+  # oldest GL paths, and what the guest needs now is a 20 image with root.
   #
-  # Known and deliberate: these images ship SwiftShader's EGL and Mesa's GLES in
-  # /vendor/lib64/egl and no ANGLE, and their /etc/vulkan/icd.d does not exist.
-  # So the guest's GL runs on the CPU here; the ANGLE-on-gfxstream path the 20
-  # build uses is not in this image. This job produces the honest vanilla build.
-  rom-a10:
+  # The system image is trimmed first (rom/slim_a13.py: old VNDK apexes, hardware
+  # the container does not have, cosmetic extras, CJK fonts) and the ext4 is
+  # shrunk to its minimum, then Magisk goes in (rom/magisk_inject.py: magiskd and
+  # its applets into /sbin, the payload and the official APK into
+  # /system/etc/init/magisk, and an rc in /system/etc/init that runs
+  # magisk --post-fs-data, --service and --boot-complete at the boot stages init
+  # already has). Nothing here needs root or a mount: both tools edit the ext4
+  # with debugfs, which is why this can run on a plain runner.
+  #
+  # The images are the arm64_only pair on purpose: the A34's kernel has no
+  # AArch32, and the 17.1 job had to patch the multi-arch images 64-bit only for
+  # exactly that reason. This pair is 64-bit only already.
+  #
+  # The release asset is the download that needs no GitHub session; the artifact
+  # is there as well, for the same file under a different name.
+  rom-a13-magisk:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: write
     env:
-      VROM_A10: waydroid-lineage17.1-vanilla.vrom
+      VROM: waydroid-lineage20-magisk-slim.vrom
+      APK_URL: https://github.com/topjohnwu/Magisk/releases/download/v29.0/Magisk-v29.0.apk
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: LineageOS 17.1 images (Android 10, arm64, MAINLINE)
-        run: |
-          set -euo pipefail
-          mkdir -p images-a10
-          bash .github/scripts/fetch-image.sh \
-            "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-17.1-20220723-VANILLA-waydroid_arm64-system.zip/download" \
-            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91" images-a10 system
-          bash .github/scripts/fetch-image.sh \
-            "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-17.1-20220723-MAINLINE-waydroid_arm64-vendor.zip/download" \
-            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10 vendor
-          ls -l images-a10
-
-      # The A34's kernel has no AArch32, so this image's 32-bit zygote cannot
-      # exec and its onrestart trigger kills the 64-bit one before boot
-      # finishes. Make the pair 64-bit only here, in the image, so the result
-      # does not depend on the host being detected correctly.
-      - name: Make the 17.1 images 64-bit only
+      - name: e2fsprogs and python3
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq e2fsprogs
-          python3 rom/patch_a10_64bit_only.py images-a10
+          sudo apt-get install -y -qq e2fsprogs python3
+          debugfs -V | head -1
+          resize2fs -V 2>&1 | head -1
 
-      - name: Pack the Android 10 .vrom
+      - name: Waydroid OTA images (vanilla system + mainline vendor)
         run: |
           set -euo pipefail
-          python3 rom/package_vrom.py images-a10 "$VROM_A10" \
-            --kind waydroid \
-            --name "Waydroid LineageOS 17.1 vanilla" \
-            --android-version 10 \
-            --api-level 29 \
-            --description "LineageOS 17.1 (Android 10) vanilla for the rootless engine, arm64-v8a"
-          test -s "$VROM_A10"
-          ls -l "$VROM_A10"
+          mkdir -p images
+          bash .github/scripts/fetch-image.sh \
+            "$(curl -sSfL https://ota.waydro.id/system/lineage/waydroid_arm64_only/VANILLA.json | jq -r '.response[0].url')" \
+            "-" images system
+          bash .github/scripts/fetch-image.sh \
+            "$(curl -sSfL https://ota.waydro.id/vendor/waydroid_arm64_only/MAINLINE.json | jq -r '.response[0].url')" \
+            "-" images vendor
+          ls -l images
+
+      # Deletes only, and says what each path was for; the shrinking happens
+      # after Magisk is in, so the payload does not get packed into a filesystem
+      # that then has to grow again.
+      - name: Trim the system image
+        run: |
+          set -euo pipefail
+          python3 rom/slim_a13.py --system images/system.img | tee slim.txt
+          test -s slim.txt
+
+      - name: Get the Magisk APK
+        run: |
+          set -euo pipefail
+          curl -fSL --retry 3 --retry-delay 5 -o Magisk.apk "$APK_URL"
+          python3 -c "import zipfile; z=zipfile.ZipFile('Magisk.apk'); print('APK entries:', len(z.namelist()))"
+
+      - name: Inject Magisk, shrink, pack the .vrom
+        run: |
+          set -euo pipefail
+          python3 rom/magisk_inject.py \
+            --system images/system.img --vendor images/vendor.img \
+            --apk Magisk.apk -o "$VROM" \
+            --name "lineage20-magisk-slim" \
+            --android-version 13 --api-level 33 \
+            --description "LineageOS 20 (Android 13) trimmed for the rootless engine, with Magisk injected" \
+            --shrink
+          ls -l "$VROM"
+
+      - name: Check the file before handing it over
+        run: |
+          set -euo pipefail
+          python3 rom/check_vrom.py "$VROM"
+          stat -c '%s %n' "$VROM"
+          sha256sum "$VROM"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wayondroid-lineage17.1-vanilla
-          path: ${{ github.workspace }}/${{ env.VROM_A10 }}
+          name: wayondroid-lineage20-magisk-slim
+          path: ${{ github.workspace }}/${{ env.VROM }}
           archive: false
           if-no-files-found: error
 
-  # Android 10 with the GPU path the 20 build has: the same 20220723 pair, plus
-  # ANGLE lifted out of the LineageOS 20 vendor image into 17.1's vendor
-  # partition. 17.1 ships SwiftShader's EGL and Mesa's GLES and no ANGLE, so
-  # without this its GL is software; with it, ro.hardware.egl=angle picks
-  # libEGL_angle.so, ANGLE runs on Vulkan, and Vulkan is the gfxstream HAL the
-  # engine injects as /vendor/lib64/hw/vulkan.gfxstream.so.
-  #
-  # Measured here first, not assumed: ANGLE's only DT_NEEDED are
-  # libGLESv2_angle.so, liblog.so, libm.so, libnativewindow.so, libc.so and
-  # libdl.so - all of them in 17.1's /system/lib64 (libvulkan.so too). Nothing
-  # vendor-side has to come along. Space was the problem: the 17.1 vendor image
-  # has 2.4 MB free and ANGLE is 8.7 MB, so the two GLES libraries ANGLE
-  # replaces are removed from it first. That sequence was run against a copy of
-  # the image here, and the dumped-back libGLESv2_angle.so hashed identical.
-  #
-  # This ROM needs GPU acceleration ON: with it off there is no Vulkan ICD in the
-  # image for ANGLE to run on.
-  rom-a10-gpu:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      VROM_A10G: waydroid-lineage17.1-angle.vrom
-    steps:
-      - uses: actions/checkout@v4
+      - name: Attach it to a release
+        uses: softprops/action-gh-release@v2
         with:
-          fetch-depth: 1
+          tag_name: a13-magisk-slim
+          name: LineageOS 20 + Magisk (slim)
+          body: |
+            LineageOS 20 (Android 13) for the rootless engine, trimmed and with
+            Magisk injected into the system image by rom/magisk_inject.py.
 
-      - name: The 17.1 pair and the 20 vendor image ANGLE comes from
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq e2fsprogs binutils
-          mkdir -p images-a10g ang20
-          bash .github/scripts/fetch-image.sh \
-            "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-17.1-20220723-VANILLA-waydroid_arm64-system.zip/download" \
-            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91" images-a10g system
-          bash .github/scripts/fetch-image.sh \
-            "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-17.1-20220723-MAINLINE-waydroid_arm64-vendor.zip/download" \
-            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10g vendor
-          bash .github/scripts/fetch-image.sh \
-            "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64_only/lineage-20.0-20261022-MAINLINE-waydroid_arm64_only-vendor.zip/download" \
-            "b634f6376cd20accfa835a78381e16f076057f8ca9a538a17282f25af04b44cc" ang20 vendor
-          ls -l images-a10g ang20
-
-      - name: Lift ANGLE into the 17.1 vendor image
-        run: |
-          set -euo pipefail
-          V=images-a10g/vendor.img
-          for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
-            rm -f "ang20/$f"
-            debugfs -R "dump /lib64/egl/$f ang20/$f" ang20/vendor.img
-            test -s "ang20/$f" || { echo "ERROR: $f not in the 20 vendor image" >&2; exit 1; }
-          done
-          readelf -d ang20/libEGL_angle.so ang20/libGLESv2_angle.so | grep NEEDED || true
-          # ANGLE replaces these two; removing them is what makes room for it.
-          for old in libGLESv2_swiftshader.so libGLES_mesa.so; do
-            debugfs -w -R "rm /lib64/egl/$old" "$V" >/dev/null 2>&1 || true
-          done
-          for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
-            debugfs -w -R "write ang20/$f /lib64/egl/$f" "$V"
-            debugfs -w -R "sif /lib64/egl/$f mode 0100644" "$V" >/dev/null
-            debugfs -w -R "sif /lib64/egl/$f uid 0" "$V" >/dev/null
-            debugfs -w -R "sif /lib64/egl/$f gid 2000" "$V" >/dev/null
-          done
-          debugfs -R "ls -l /lib64/egl" "$V"
-          # Read it back: what the image carries must be what was lifted.
-          for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
-            rm -f "check-$f"
-            debugfs -R "dump /lib64/egl/$f check-$f" "$V"
-            a=$(sha256sum "ang20/$f" | cut -d' ' -f1)
-            b=$(sha256sum "check-$f" | cut -d' ' -f1)
-            echo "$f $a $b"
-            [ "$a" = "$b" ] || { echo "ERROR: $f did not survive the write" >&2; exit 1; }
-          done
-
-      - name: Make the 17.1 images 64-bit only
-        run: |
-          set -euo pipefail
-          python3 rom/patch_a10_64bit_only.py images-a10g
-
-      - name: Pack the Android 10 ANGLE .vrom
-        run: |
-          set -euo pipefail
-          python3 rom/package_vrom.py images-a10g "$VROM_A10G" \
-            --kind waydroid \
-            --name "Waydroid LineageOS 17.1 ANGLE" \
-            --android-version 10 \
-            --api-level 29 \
-            --description "LineageOS 17.1 (Android 10) with ANGLE lifted from the LineageOS 20 image; needs GPU acceleration on"
-          test -s "$VROM_A10G"
-          ls -l "$VROM_A10G"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wayondroid-lineage17.1-angle
-          path: ${{ github.workspace }}/${{ env.VROM_A10G }}
-          archive: false
-          if-no-files-found: error
+            The system image is checked file by file - paths, modes, ownership,
+            contents, and the SHA-256 the manifest states - and rom/check_vrom.py
+            reads the packed .vrom back to prove both members still match it.
+            Nothing in it has booted: whether init reaches post-fs-data and
+            magiskd comes up is what a phone has to answer.
+          files: ${{ env.VROM }}
+          fail_on_unmatched_files: true

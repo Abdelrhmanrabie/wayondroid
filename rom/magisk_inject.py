@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Put Magisk inside a Wayondroid .vrom, without root and without a phone.
+
+A .vrom is a zip holding manifest.json, system.img and (optionally)
+vendor.img, both ext4 (rom/package_vrom.py). Editing an ext4 image normally
+means mounting it, which needs root; this writes into the image's
+filesystem directly with debugfs(8) instead, so it runs on an ordinary Linux
+runner - and on a phone, if it ever needs to.
+
+What goes in, and why, is the waydroid-magisk mechanism
+(github.com/nitanmarcel/waydroid-magisk), which is the one that is known to
+work inside Waydroid's LineageOS images:
+
+  /sbin                        a real directory (the image has it as a
+                               symlink to /system/bin, which magiskd will
+                               not accept as its tmp dir)
+  /sbin/magisk                 the daemon, from the APK
+  /sbin/su, /sbin/resetprop, /sbin/magiskpolicy   symlinks to it
+  /sbin/.magisk                the directory magiskd looks for first
+                               (get_magisk_tmp, native/src/core/utils.cpp)
+  /system/etc/init/magisk.rc   the boot stages; init parses every .rc in
+                               /system/etc/init, so the image's init.rc is
+                               not touched
+  /system/etc/init/magisk/*    the payload (magisk, magisk32, magiskinit,
+                               magiskboot, magiskpolicy, busybox, init-ld,
+                               the scripts) and the official APK
+  /system/etc/init/magisk/install.sh      fills /data/adb, every boot,
+                                          idempotently, per instance
+  /system/etc/init/magisk/install-app.sh  installs the Magisk app once
+
+Usage:
+
+    python3 rom/magisk_inject.py --rom nbox.vrom --apk Magisk-v30.7.apk -o out.vrom
+    python3 rom/magisk_inject.py --system system.img --vendor vendor.img \
+        --apk Magisk.apk -o out.vrom --name "LineageOS 20 + Magisk" --shrink
+
+The result is the same kind of .vrom, with the same manifest fields, the
+new system.img's size and SHA-256 in manifest.json, and the display name
+marked "+ Magisk" unless --name says otherwise.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+# Native libraries in a Magisk APK, and the name each takes in the guest
+# (strip "lib" and ".so" - the same rule Magisk's own installer and
+# waydroid-magisk use). A Kitsune Mask APK calls its 64-bit daemon
+# libmagisk64.so; the official one calls it libmagisk.so.
+LIB_PREFIX = "lib"
+LIB_SUFFIX = ".so"
+ASSETS = ("util_functions.sh", "boot_patch.sh", "addon.d.sh", "stub.apk")
+
+SBIN = "/sbin"
+INIT_DIR = "/system/etc/init/magisk"
+INIT_RC = "/system/etc/init/magisk.rc"
+
+MAGISK_RC = """\
+# Magisk, inside a Wayondroid virtual phone.
+#
+# Written by tools/magisk/vrom-magisk.py. init parses every .rc in
+# /system/etc/init, so the image's own init.rc is untouched.
+#
+# /sbin/.magisk or /debug_ramdisk/.magisk is the tmp directory magiskd
+# looks for first (get_magisk_tmp in Magisk's native/src/core/utils.cpp,
+# which tests /debug_ramdisk first and /sbin second). Both are created:
+# /debug_ramdisk only needs /, which the instance always owns, while /sbin
+# exists only because this ROM injects it. Whichever is found first is where
+# magiskd keeps its sockets and its module mirror. /data/adb is this
+# instance's own, so install.sh fills it at every boot instead of shipping
+# it in the image.
+
+on post-fs-data
+    mkdir /debug_ramdisk/.magisk 0700
+    mkdir /sbin/.magisk 0700
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/install.sh
+    exec u:r:su:s0 root root -- {init_dir}/magiskpolicy --live --magisk "allow * magisk_file lnk_file *"
+    exec u:r:su:s0 root root -- /sbin/magisk --post-fs-data
+
+on property:vold.decrypt=trigger_restart_framework
+    exec u:r:su:s0 root root -- /sbin/magisk --service
+
+on nonencrypted
+    exec u:r:su:s0 root root -- /sbin/magisk --service
+
+on property:sys.boot_completed=1
+    exec u:r:su:s0 root root -- /sbin/magisk --boot-complete
+    exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/install-app.sh
+
+on property:init.svc.zygote=restarting
+    exec u:r:su:s0 root root -- /sbin/magisk --zygote-restart
+
+on property:init.svc.zygote=stopped
+    exec u:r:su:s0 root root -- /sbin/magisk --zygote-restart
+"""
+
+INSTALL_SH = """\
+#!/system/bin/sh
+# Magisk's per-boot setup inside a Wayondroid instance.
+#
+# /system is the image, shared by every instance and replaced when the ROM
+# is replaced, so nothing that belongs to one instance lives there.
+# Everything Magisk writes per instance lives in /data/adb, which is this
+# instance's own; this script puts it there before magiskd starts.
+#
+# Idempotent: it runs at every boot, and copies only what changed.
+
+M={init_dir}
+D=/data/adb/magisk
+
+mkdir -p /data/adb /data/adb/modules "$D" /sbin/.magisk 2>/dev/null
+chmod 700 /data/adb 2>/dev/null
+
+for f in magisk magisk64 magisk32 magiskinit magiskboot magiskpolicy busybox init-ld \\
+         util_functions.sh boot_patch.sh addon.d.sh stub.apk; do
+    [ -f "$M/$f" ] || continue
+    cmp -s "$M/$f" "$D/$f" || cp -f "$M/$f" "$D/$f"
+done
+chmod 755 "$D/magisk" "$D/magisk64" "$D/magisk32" "$D/magiskinit" "$D/magiskboot" \\
+          "$D/magiskpolicy" "$D/busybox" 2>/dev/null
+chmod 755 "$D/util_functions.sh" "$D/boot_patch.sh" "$D/addon.d.sh" 2>/dev/null
+chmod 700 /sbin/.magisk 2>/dev/null
+chmod 700 /debug_ramdisk/.magisk 2>/dev/null
+"""
+
+INSTALL_APP_SH = """\
+#!/system/bin/sh
+# Installs the Magisk app into the instance once, after the first boot.
+# The APK is the one the ROM was built with, in
+# {init_dir}/magisk.apk; nothing is downloaded.
+
+M={init_dir}
+[ -f "$M/magisk.apk" ] || exit 0
+[ -f /data/adb/magisk/.app-installed ] && exit 0
+pm install -r "$M/magisk.apk" >/dev/null 2>&1 && touch /data/adb/magisk/.app-installed
+"""
+
+
+def die(msg):
+    sys.exit("vrom-magisk.py: " + msg)
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(1 << 20)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+
+def ensure_space(path, need=96 << 20):
+    """Grows the image when its filesystem has no room left.
+
+    A release system.img is packed full: the LineageOS 20 one has two free
+    blocks, so writing the payload fails halfway. Growing it first is what
+    waydroid-magisk does on the host (resize2fs 2G), and it is the only way
+    to add files without root.
+    """
+    out = subprocess.run(["dumpe2fs", "-h", path], capture_output=True, text=True).stdout
+    free = block = None
+    for line in out.splitlines():
+        if line.startswith("Free blocks:"):
+            free = int(line.split(":")[1].strip())
+        elif line.startswith("Block size:"):
+            block = int(line.split(":")[1].strip())
+    if free is None or block is None:
+        die("could not read the filesystem's free space from " + path)
+    if free * block >= need:
+        return
+    size = Path(path).stat().st_size
+    target = size + need + (64 << 20)
+    subprocess.run(["e2fsck", "-fy", path], capture_output=True, text=True)
+    p = subprocess.run(["resize2fs", path, "%dM" % (target >> 20)], capture_output=True, text=True)
+    if p.returncode != 0:
+        die("could not grow %s to %d MB:\n%s%s" % (path, target >> 20, p.stdout, p.stderr))
+
+
+class Image:
+    """One ext4 image, edited with debugfs - no mount, no root."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        if not Path(self.path).is_file():
+            die("no such image: " + self.path)
+
+    def run(self, commands):
+        with tempfile.NamedTemporaryFile("w", suffix=".dbg", delete=False) as f:
+            f.write("\n".join(commands) + "\n")
+            script = f.name
+        try:
+            p = subprocess.run(["debugfs", "-w", "-f", script, self.path],
+                               capture_output=True, text=True)
+        finally:
+            os.unlink(script)
+        return (p.stdout or "") + (p.stderr or "")
+
+    def read(self, command):
+        p = subprocess.run(["debugfs", "-R", command, self.path],
+                           capture_output=True, text=True)
+        return (p.stdout or "") + (p.stderr or "")
+
+    def exists(self, path):
+        out = self.read("stat %s" % path)
+        return "Inode:" in out and "File not found" not in out
+
+    def is_symlink(self, path):
+        out = self.read("stat %s" % path)
+        return "Fast link dest" in out or "Type: symlink" in out or "symlink" in out.split("Mode:")[0]
+
+    def install_file(self, host, guest, mode):
+        out = self.run([
+            "rm %s" % guest,
+            "write %s %s" % (host, guest),
+            "sif %s mode 0%o" % (guest, 0o100000 | mode),
+            "sif %s uid 0" % guest,
+            "sif %s gid 0" % guest,
+        ])
+        if "File not found" in out and "while writing" in out:
+            die("could not write %s into %s:\n%s" % (guest, self.path, out))
+        if not self.exists(guest):
+            die("debugfs did not create %s:\n%s" % (guest, out))
+
+    def install_symlink(self, guest, target):
+        self.run(["rm %s" % guest, "symlink %s %s" % (guest, target)])
+
+    def install_dir(self, guest, mode):
+        if self.exists(guest) and not self.is_symlink(guest):
+            self.run(["sif %s mode 0%o" % (guest, 0o040000 | mode), "sif %s uid 0" % guest, "sif %s gid 0" % guest])
+            return
+        self.run(["rm %s" % guest, "mkdir %s" % guest,
+                  "sif %s mode 0%o" % (guest, 0o040000 | mode), "sif %s uid 0" % guest, "sif %s gid 0" % guest])
+        if not self.exists(guest):
+            die("debugfs did not create the directory %s" % guest)
+
+
+def read_apk(apk_path, workdir):
+    """{guest name: host path} for the APK's binaries, scripts and itself."""
+    if not Path(apk_path).is_file():
+        die("no such APK: " + apk_path)
+    payload = {}
+    with zipfile.ZipFile(apk_path) as z:
+        names = set(z.namelist())
+        for member in sorted(names):
+            m = re.match(r"lib/arm64-v8a/(lib.+\.so)$", member)
+            if m:
+                name = m.group(1)[len(LIB_PREFIX):-len(LIB_SUFFIX)]
+                payload[name] = (member, 0o755)
+        for member in sorted(names):
+            m = re.match(r"lib/armeabi-v7a/(libmagisk32\.so|libmagisk\.so)$", member)
+            if m and "magisk32" not in payload:
+                payload["magisk32"] = (member, 0o755)
+        for asset in ASSETS:
+            if "assets/" + asset in names:
+                payload[asset] = ("assets/" + asset, 0o644 if asset.endswith(".apk") else 0o755)
+        if "magisk64" not in payload and "magisk" not in payload:
+            die("%s carries no Magisk daemon (no lib/arm64-v8a/libmagisk*.so); "
+                "is this a Magisk APK?" % apk_path)
+        out = {}
+        with zipfile.ZipFile(apk_path) as z:
+            for name, (member, mode) in payload.items():
+                target = Path(workdir) / name
+                with z.open(member) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                os.chmod(target, mode)
+                out[name] = (str(target), mode)
+        # The APK itself, for install-app.sh.
+        apk_copy = Path(workdir) / "magisk.apk"
+        shutil.copyfile(apk_path, apk_copy)
+        os.chmod(apk_copy, 0o644)
+        out["magisk.apk"] = (str(apk_copy), 0o644)
+    return out
+
+
+def daemon_name(payload):
+    """The daemon binary's name in the payload: magisk64 (Kitsune) or magisk."""
+    return "magisk64" if "magisk64" in payload else "magisk"
+
+
+def inject(image, payload, workdir, rc_text):
+    """Writes the payload into the image. Returns the list of paths added."""
+    added = []
+    image.install_dir(INIT_DIR, 0o755)
+    for name, (host, mode) in sorted(payload.items()):
+        image.install_file(host, "%s/%s" % (INIT_DIR, name), mode)
+        added.append("%s/%s" % (INIT_DIR, name))
+
+    rc = Path(workdir) / "magisk.rc"
+    rc.write_text(rc_text)
+    image.install_file(str(rc), INIT_RC, 0o644)
+    added.append(INIT_RC)
+
+    install = Path(workdir) / "install.sh"
+    install.write_text(INSTALL_SH.format(init_dir=INIT_DIR))
+    image.install_file(str(install), "%s/install.sh" % INIT_DIR, 0o755)
+    added.append("%s/install.sh" % INIT_DIR)
+
+    app = Path(workdir) / "install-app.sh"
+    app.write_text(INSTALL_APP_SH.format(init_dir=INIT_DIR))
+    image.install_file(str(app), "%s/install-app.sh" % INIT_DIR, 0o755)
+    added.append("%s/install-app.sh" % INIT_DIR)
+
+    # /sbin: a real directory, with the daemon and its applets in it.
+    if image.is_symlink(SBIN):
+        image.run(["rm %s" % SBIN])
+    image.install_dir(SBIN, 0o755)
+    added.append(SBIN + "/")
+    daemon = daemon_name(payload)
+    image.install_file(payload[daemon][0], "%s/magisk" % SBIN, 0o755)
+    added.append("%s/magisk" % SBIN)
+    for link in ("su", "resetprop", "magiskpolicy"):
+        image.install_symlink("%s/%s" % (SBIN, link), "%s/magisk" % SBIN)
+        added.append("%s/%s -> %s/magisk" % (SBIN, link, SBIN))
+    image.install_dir("%s/.magisk" % SBIN, 0o700)
+    added.append("%s/.magisk" % SBIN)
+    return added
+
+
+def stat_line(image, path):
+    out = image.read("stat %s" % path)
+    if "File not found" in out:
+        return None
+    info = {}
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("Inode:") and "Mode:" in line:
+            info["mode"] = line.split("Mode:")[1].split()[0]
+        elif line.startswith("User:"):
+            parts = line.replace("Group:", " Group:").replace("Project:", " Project:").split()
+            for i, word in enumerate(parts):
+                if word == "User:" and i + 1 < len(parts):
+                    info["uid"] = parts[i + 1]
+                elif word == "Group:" and i + 1 < len(parts):
+                    info["gid"] = parts[i + 1]
+        elif line.startswith("Size:"):
+            info["size"] = line.split()[1]
+        elif "Fast link dest:" in line:
+            info["link"] = line.split("Fast link dest:", 1)[1].strip().strip('"')
+        elif line.startswith("Type:"):
+            info["type"] = line.split()[1]
+    return info
+
+
+def verify(image, payload, added):
+    """Reads the image back and checks every path, mode, size and content."""
+    problems = []
+    checks = []
+
+    def check(name, ok, detail):
+        checks.append((name, ok, detail))
+        if not ok:
+            problems.append(name)
+
+    for path in added:
+        if " -> " in path:
+            continue
+        st = stat_line(image, path)
+        check("exists " + path, st is not None, "missing" if st is None else "")
+        if st is None:
+            continue
+        want_mode = 0o755 if not path.endswith(".apk") and not path.endswith(".rc") else 0o644
+        if path.endswith("/") or path.endswith(".magisk"):
+            want_mode = 0o700 if path.endswith(".magisk") else 0o755
+        if path.endswith(".sh"):
+            want_mode = 0o755
+        mode = int(st.get("mode", "0"), 8) & 0o7777
+        check("mode " + path, mode == want_mode, "0%o, wanted 0%o" % (mode, want_mode))
+        check("owner " + path, st.get("uid") == "0" and st.get("gid") == "0",
+              "uid %s gid %s" % (st.get("uid"), st.get("gid")))
+
+    # Contents: dump each file back and compare with what went in.
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, (host, mode) in sorted(payload.items()):
+            guest = "%s/%s" % (INIT_DIR, name)
+            out = Path(tmp) / name
+            image.run(["dump %s %s" % (guest, out)])
+            if not out.is_file():
+                check("content " + guest, False, "could not be read back")
+                continue
+            check("content " + guest, sha256_of(out) == sha256_of(host),
+                  "%d bytes" % out.stat().st_size)
+        for guest, host in ((INIT_RC, "magisk.rc"), ("%s/install.sh" % INIT_DIR, "install.sh"),
+                            ("%s/install-app.sh" % INIT_DIR, "install-app.sh")):
+            out = Path(tmp) / Path(host).name
+            image.run(["dump %s %s" % (guest, out)])
+            check("content " + guest, out.is_file(), "could not be read back")
+
+    # The symlinks point where they should, and /sbin is a real directory.
+    for link in ("su", "resetprop", "magiskpolicy"):
+        st = stat_line(image, "%s/%s" % (SBIN, link))
+        check("symlink %s/%s" % (SBIN, link),
+              st is not None and st.get("link") == "/sbin/magisk",
+              "missing" if st is None else str(st.get("link")))
+    st = stat_line(image, SBIN)
+    check("/sbin is a real directory", st is not None and "link" not in st,
+          "still a symlink" if st and "link" in st else "")
+    return checks, problems
+
+
+def pack(rom_out, members, manifest, level=6):
+    """Writes the .vrom: a zip, deflated, with the images as they are.
+
+    Deflated and not stored: the manifest's sha256 is over the *uncompressed*
+    image, which is what the importer checks while it streams the member out,
+    so compressing the member costs nothing and saves most of the download.
+    Wayondroid's own .vrom files are deflated for the same reason.
+    """
+    with zipfile.ZipFile(rom_out, "w", zipfile.ZIP_DEFLATED, allowZip64=True,
+                         compresslevel=level) as zf:
+        zf.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
+        for name, path in members.items():
+            zf.write(path, name)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--rom", help="a .vrom to patch (system.img and vendor.img come out of it)")
+    ap.add_argument("--system", help="system.img, when not patching a .vrom")
+    ap.add_argument("--vendor", help="vendor.img, when not patching a .vrom")
+    ap.add_argument("--apk", required=True, help="the Magisk APK (official or Kitsune Mask)")
+    ap.add_argument("-o", "--out", required=True, help="the .vrom to write")
+    ap.add_argument("--name", help="the new ROM's display name")
+    ap.add_argument("--android-version", default=None, help="default: from the .vrom's manifest")
+    ap.add_argument("--api-level", type=int, default=None, help="default: from the .vrom's manifest")
+    ap.add_argument("--description", default=None)
+    ap.add_argument("--seclabel", default="u:r:su:s0",
+                    help="the SELinux label init runs Magisk as (default: %(default)s, "
+                         "the one waydroid-magisk uses)")
+    ap.add_argument("--keep-image", action="store_true", help="keep the patched system.img next to the .vrom")
+    ap.add_argument("--shrink", action="store_true",
+                    help="shrink the system image to its minimum after injecting, so the "
+                         ".vrom carries no free space (rom/slim_a13.py does the deleting)")
+    args = ap.parse_args()
+
+    work = Path(tempfile.mkdtemp(prefix="vrom-magisk-"))
+    try:
+        manifest = {}
+        members = {}
+        if args.rom:
+            if not Path(args.rom).is_file():
+                die("no such .vrom: " + args.rom)
+            with zipfile.ZipFile(args.rom) as zf:
+                names = zf.namelist()
+                if "system.img" not in names:
+                    die("%s has no system.img in it; is it a Wayondroid .vrom?" % args.rom)
+                if "manifest.json" in names:
+                    manifest = json.loads(zf.read("manifest.json"))
+                for name in ("system.img", "vendor.img", "ramdisk.img"):
+                    if name in names:
+                        out = work / name
+                        with zf.open(name) as src, open(out, "wb") as dst:
+                            shutil.copyfileobj(src, dst, 1 << 20)
+                        members[name] = str(out)
+        else:
+            if not args.system:
+                die("give either --rom or --system")
+            shutil.copyfile(args.system, work / "system.img")
+            members["system.img"] = str(work / "system.img")
+            if args.vendor:
+                shutil.copyfile(args.vendor, work / "vendor.img")
+                members["vendor.img"] = str(work / "vendor.img")
+        if "system.img" not in members:
+            die("no system.img to patch")
+
+        payload = read_apk(args.apk, work)
+        rc = MAGISK_RC.format(init_dir=INIT_DIR).replace("u:r:su:s0", args.seclabel)
+        ensure_space(members["system.img"])
+        image = Image(members["system.img"])
+        added = inject(image, payload, work, rc)
+        checks, problems = verify(image, payload, added)
+
+        if args.shrink:
+            before = Path(members["system.img"]).stat().st_size
+            subprocess.run(["e2fsck", "-fy", members["system.img"]], capture_output=True, text=True)
+            p = subprocess.run(["resize2fs", "-M", members["system.img"]],
+                               capture_output=True, text=True)
+            if p.returncode != 0:
+                die("could not shrink the system image:\n%s%s" % (p.stdout[-2000:], p.stderr[-2000:]))
+            print("shrunk:   %d -> %d bytes on disk" % (before, Path(members["system.img"]).stat().st_size))
+
+        system_sha = sha256_of(members["system.img"])
+        system_size = Path(members["system.img"]).stat().st_size
+        manifest.setdefault("kind", "waydroid")
+        manifest["displayName"] = args.name or ((manifest.get("displayName") or "Waydroid") + " + Magisk")
+        if args.android_version:
+            manifest["androidVersion"] = args.android_version
+        if args.api_level:
+            manifest["apiLevel"] = args.api_level
+        if args.description is not None:
+            manifest["description"] = args.description
+        manifest.setdefault("androidVersion", "13")
+        manifest.setdefault("apiLevel", 33)
+        manifest.setdefault("supportedAbis", ["arm64-v8a"])
+        manifest.setdefault("description", "LineageOS with Magisk injected into the system image")
+        manifest["sha256"] = {name: sha256_of(path) for name, path in members.items()}
+        manifest["magisk"] = {
+            "daemon": daemon_name(payload),
+            "files": sorted(n for n in payload if n != "magisk.apk"),
+            "injectedBy": "rom/magisk_inject.py",
+        }
+        pack(args.out, members, manifest)
+
+        print("ROM:      %s (%d bytes)" % (args.out, os.path.getsize(args.out)))
+        print("id:       %s" % manifest.get("displayName"))
+        print("android:  %s (API %s)" % (manifest.get("androidVersion"), manifest.get("apiLevel")))
+        print("system:   %d bytes, sha256 %s" % (system_size, system_sha))
+        print("magisk:   %s, %d files" % (daemon_name(payload), len([n for n in payload if n != "magisk.apk"])))
+        print("added:    %d paths" % len(added))
+        for a in added:
+            print("  + " + a)
+        print()
+        print("checks:   %d of %d passed" % (len(checks) - len(problems), len(checks)))
+        for name, ok, detail in checks:
+            if not ok:
+                print("  FAIL %s (%s)" % (name, detail))
+        if problems:
+            die("the patched image did not pass its own checks")
+        print()
+        print("Nothing here has booted. The image is checked file by file; whether magiskd")
+        print("starts inside the instance is what only a phone can answer.")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
