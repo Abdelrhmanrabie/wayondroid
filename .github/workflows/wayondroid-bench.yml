@@ -220,6 +220,17 @@ jobs:
             "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10 vendor
           ls -l images-a10
 
+      # The A34's kernel has no AArch32, so this image's 32-bit zygote cannot
+      # exec and its onrestart trigger kills the 64-bit one before boot
+      # finishes. Make the pair 64-bit only here, in the image, so the result
+      # does not depend on the host being detected correctly.
+      - name: Make the 17.1 images 64-bit only
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs
+          python3 rom/patch_a10_64bit_only.py images-a10
+
       - name: Pack the Android 10 .vrom
         run: |
           set -euo pipefail
@@ -313,6 +324,11 @@ jobs:
             echo "$f $a $b"
             [ "$a" = "$b" ] || { echo "ERROR: $f did not survive the write" >&2; exit 1; }
           done
+
+      - name: Make the 17.1 images 64-bit only
+        run: |
+          set -euo pipefail
+          python3 rom/patch_a10_64bit_only.py images-a10g
 
       - name: Pack the Android 10 ANGLE .vrom
         run: |

@@ -240,3 +240,39 @@ the binaries built outside CMake: `tawcroot/build.sh` (the engine and binderd),
 Vulkan HAL, the two that were genuinely unaligned). `scripts/check-16kb.sh`
 prints the ELF alignment and the zip position of every library in a built APK,
 and the workflow runs it after `assembleDebug`.
+
+## 64-bit only images (LineageOS 17.1 on a kernel with no AArch32)
+
+The 17.1 pair is a 64_32 build: `ro.zygote=zygote64_32`, `abilist`
+`arm64-v8a,armeabi-v7a,armeabi`, and `init.zygote64_32.rc` starts a second,
+32-bit zygote. On a phone whose kernel has no AArch32 (the A34's Dimensity 1080
+on One UI is one) every 32-bit binary fails with ENOEXEC, and
+`zygote_secondary`'s own `onrestart restart zygote` kills the 64-bit zygote
+before boot finishes. The guest never gets past the splash, and the display
+connects but nothing draws.
+
+`rom/patch_a10_64bit_only.py` fixes the image pair itself, with debugfs, at CI
+time:
+
+- `init.zygote64_32.rc` is truncated at the `zygote_secondary` service and
+  written back under the same name *and* as `init.zygote64.rc`, so whichever
+  name `ro.zygote` resolves to there is exactly one zygote;
+- `/init.rc` loses its `start zygote_secondary` commands;
+- `build.prop` in both images gets `ro.zygote=zygote64` and `arm64-v8a` as the
+  only advertised ABI;
+- every service file whose services are all 32-bit is removed, so init stops
+  restarting binaries that cannot exec. In this pair that is nine files: the
+  four system servers (media, mediadrm, drm, cameraserver) and five vendor HALs
+  (audio@2.0, camera.provider@2.4, cas@1.1, drm@1.0, media.omx@1.0).
+
+Consequence, and it is real: those subsystems do not exist on this build. The
+image has no 64-bit replacement for any of them, and media/camera/DRM are gone
+until an arm64-only image is built. Audio is not reachable either, because the
+engine stages its own 64-bit audio HAL only when it finds a 32-bit
+`/vendor/bin/hw/android.hardware.audio.service`, a name this image does not use
+(it ships `android.hardware.audio@2.0-service`).
+
+The engine's own prep does the same 64-bit-only rewriting when it detects a host
+without AArch32 (`props_64bit_only`, `zygote64_rc`, `drop_32bit_services`), and
+now looks for the zygote rc in either layout. Doing it in the image as well
+means the artifact is correct whatever the host detection decides.

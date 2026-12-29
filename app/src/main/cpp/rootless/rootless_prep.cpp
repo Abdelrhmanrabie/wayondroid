@@ -463,11 +463,21 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
             const std::string edited = props_64bit_only(*text);
             if (edited != *text && !write_mode(R + f, edited, 0644, error)) return false;
         }
-        const std::string z = R + "/system/etc/init/hw";
-        if (!is_regular_file(z + "/init.zygote64.rc")) {
-            const auto z6432 = read_file(z + "/init.zygote64_32.rc");
-            if (!z6432) return fail(error, "the image has neither init.zygote64.rc nor init.zygote64_32.rc");
-            if (!write_mode(z + "/init.zygote64.rc", zygote64_rc(*z6432), 0644, error)) return false;
+        // init imports /init.${ro.zygote}.rc, so the file sits at the root on
+        // the Android 10 layout and under system/etc/init/hw on 13+
+        std::string rc_dir;
+        for (const char* d : {"/system/etc/init/hw", ""}) {
+            const std::string base = R + d;
+            if (is_regular_file(base + "/init.zygote64_32.rc") || is_regular_file(base + "/init.zygote64.rc")) {
+                rc_dir = base;
+                break;
+            }
+        }
+        if (rc_dir.empty()) return fail(error, "the image has neither init.zygote64.rc nor init.zygote64_32.rc");
+        if (!is_regular_file(rc_dir + "/init.zygote64.rc")) {
+            const auto z6432 = read_file(rc_dir + "/init.zygote64_32.rc");
+            if (!z6432) return fail(error, "init.zygote64_32.rc is not readable in " + rc_dir);
+            if (!write_mode(rc_dir + "/init.zygote64.rc", zygote64_rc(*z6432), 0644, error)) return false;
         }
         if (own_audio_hal && !copy_mode(hal_service, R + "/vendor/bin/hw/vine_hal_service", 0755, error)) return false;
         if (!drop_32bit_services(R, own_audio_hal ? "android.hardware.audio.service" : "", error)) return false;
