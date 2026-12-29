@@ -610,3 +610,32 @@ which one it chose in `logs/vulkan-driver.txt`.
 part is missing next time: `vkDispatchValid` prints the three pointers it checks
 when they are all null, and `SharedLibraries::dlsym` says so explicitly when a
 loaded library exports neither loader entry point.
+
+## The renderer comes up; the compositor picks a memory type the driver lacks
+
+With the platform loader in place the host renderer initialises for the first
+time and the frame buffer comes up. What follows is smaller and nastier:
+
+    gfxstream error: [compositor_vk.cpp(1102)] Failed to find memory type for creating buffer.
+    gfxstream InitRenderer: initRenderer returned a renderer
+
+and then ten SurfaceFlinger tombstones in the guest, all in ANGLE's buffer path.
+`createBuffer` returns `std::nullopt` when the requested memory properties are
+absent - Mali-G68 has no host-visible+coherent type for every buffer use - and
+its callers take `.value()` on the result, so a miss does not fail the
+compositor, it hands back a garbage handle that the guest dereferences.
+
+`09-fall-back-to-a-real-memory-type.patch` makes `createBuffer` dump the device's
+memory-type table once (count, flags and heap per type), then walk down
+host-visible+coherent, host-visible, host-visible+cached, device-local and
+finally any type, logging which one it took and why. The nullopt path stays as
+the last resort, unreachable unless the driver reports no usable type at all.
+The same patch prints the names behind "Warning: Vulkan 1.0 APIs missing from
+instance", which decides whether the instance was created wrong or the driver
+simply lacks an entry point.
+
+If SurfaceFlinger still dies after this, the Vulkan compositor is the wrong
+target for this driver and the half-mode is the answer: Mesa/llvmpipe for the
+render engine with `gralloc.vine` kept for composition, behind the GPU toggle.
+That is a guest-side change (`ro.hardware.egl=mesa` with `gralloc=vine`), and it
+costs CPU rasterisation of every app frame while composition stays on the host.

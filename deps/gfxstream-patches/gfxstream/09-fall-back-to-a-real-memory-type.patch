@@ -1,0 +1,125 @@
+From: tawc
+Origin: own
+
+Stop failing the compositor on a memory type the driver does not have, and
+name the Vulkan 1.0 entry points when the instance is missing them.
+
+The host renderer comes up on Mali-G68 now, and the compositor immediately
+hits "Failed to find memory type for creating buffer" (compositor_vk.cpp):
+the device has no host-visible+coherent type for every buffer use, and
+createBuffer's callers use .value() on the result, so a miss there hands the
+guest a garbage handle - which is exactly what SurfaceFlinger then dereferenced
+in ten tombstones in a row.
+
+createBuffer now dumps the device's memory-type table once (count, flags,
+heap per type), falls back through host-visible+coherent, host-visible,
+host-visible+cached, device-local and finally any type, and logs which one it
+used and why. With the ladder in place the nullopt path is unreachable unless
+the driver reports no usable type at all.
+
+vk_common_operations.cpp's "Warning: Vulkan 1.0 APIs missing from instance"
+now prints the names that are actually null, which is the difference between
+"the instance was created wrong" and "this driver does not have it".
+
+diff --git a/host/vulkan/compositor_vk.cpp b/host/vulkan/compositor_vk.cpp
+index 132dc114..2d384322 100644
+--- a/host/vulkan/compositor_vk.cpp
++++ b/host/vulkan/compositor_vk.cpp
+@@ -12,6 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++#include <cstdio>
+ #include "compositor_vk.h"
+ 
+ #include <string.h>
+@@ -1097,7 +1098,43 @@ std::optional<std::tuple<VkBuffer, VkDeviceMemory>> CompositorVk::createBuffer(
+     m_vk.vkGetBufferMemoryRequirements(m_vkDevice, resBuffer, &memRequirements);
+     VkPhysicalDeviceMemoryProperties physicalMemProperties;
+     m_vk.vkGetPhysicalDeviceMemoryProperties(m_vkPhysicalDevice, &physicalMemProperties);
++    // tawc: dump the table once, so a memory-type failure is never a mystery
++    // again, and fall back through the combinations that are actually there
++    // instead of failing on the first miss. Mali-G68 has no host-visible+coherent
++    // type for every buffer use, and createBuffer's callers use .value(), so a
++    // miss here used to hand the guest a garbage handle that SurfaceFlinger then
++    // dereferenced.
++    static bool sLoggedMemoryTypes = false;
++    if (!sLoggedMemoryTypes) {
++        sLoggedMemoryTypes = true;
++        fprintf(stderr, "kumquat: gfxstream compositor: %u memory type(s) in %u heap(s)\n",
++                physicalMemProperties.memoryTypeCount, physicalMemProperties.memoryHeapCount);
++        for (uint32_t i = 0; i < physicalMemProperties.memoryTypeCount; ++i) {
++            fprintf(stderr, "kumquat: gfxstream compositor:   type %u flags 0x%x heap %u\n", i,
++                    physicalMemProperties.memoryTypes[i].propertyFlags,
++                    physicalMemProperties.memoryTypes[i].heapIndex);
++        }
++    }
+     auto maybeMemoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, memProperty);
++    if (!maybeMemoryTypeIndex.has_value()) {
++        const VkMemoryPropertyFlags kFallbacks[] = {
++            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
++            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
++            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
++            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
++            0,
++        };
++        for (VkMemoryPropertyFlags flags : kFallbacks) {
++            maybeMemoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, flags);
++            if (maybeMemoryTypeIndex.has_value()) {
++                fprintf(stderr,
++                        "kumquat: gfxstream compositor: no memory type for flags 0x%x, "
++                        "using flags 0x%x (type %u)\n",
++                        memProperty, flags, *maybeMemoryTypeIndex);
++                break;
++            }
++        }
++    }
+     if (!maybeMemoryTypeIndex.has_value()) {
+         GFXSTREAM_ERROR("Failed to find memory type for creating buffer.");
+         m_vk.vkDestroyBuffer(m_vkDevice, resBuffer, nullptr);
+diff --git a/host/vulkan/vk_common_operations.cpp b/host/vulkan/vk_common_operations.cpp
+index d39c814d..57e5e2af 100644
+--- a/host/vulkan/vk_common_operations.cpp
++++ b/host/vulkan/vk_common_operations.cpp
+@@ -11,6 +11,7 @@
+ // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either expresso or implied.
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
++#include <cstdio>
+ #include "vk_common_operations.h"
+ 
+ #include <inttypes.h>
+@@ -967,7 +968,32 @@ std::unique_ptr<VkEmulation> VkEmulation::create(VulkanDispatch* gvk,
+ 
+     auto ivk = emulation->mIvk;
+     if (!vulkan_dispatch_check_instance_VK_VERSION_1_0(ivk)) {
+-        GFXSTREAM_ERROR("Warning: Vulkan 1.0 APIs missing from instance");
++        // tawc: name them. "Vulkan 1.0 APIs missing" does not say which one, and
++        // the answer decides whether the instance was created wrong or the
++        // driver simply does not have it.
++        static const char* const kCore10Names[] = {
++            "vkCreateInstance", "vkEnumerateInstanceExtensionProperties",
++            "vkEnumerateInstanceLayerProperties", "vkEnumeratePhysicalDevices",
++            "vkGetPhysicalDeviceFeatures", "vkGetPhysicalDeviceFormatProperties",
++            "vkGetPhysicalDeviceImageFormatProperties", "vkGetPhysicalDeviceProperties",
++            "vkGetPhysicalDeviceQueueFamilyProperties", "vkGetPhysicalDeviceMemoryProperties",
++            "vkGetInstanceProcAddr", "vkGetDeviceProcAddr", "vkCreateDevice",
++            "vkEnumerateDeviceExtensionProperties", "vkEnumerateDeviceLayerProperties",
++            "vkGetDeviceQueue", "vkQueueSubmit", "vkQueueWaitIdle", "vkDeviceWaitIdle",
++            "vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory",
++            "vkFlushMappedMemoryRanges", "vkInvalidateMappedMemoryRanges",
++            "vkBindBufferMemory", "vkBindImageMemory", "vkGetBufferMemoryRequirements",
++            "vkGetImageMemoryRequirements", "vkCreateBuffer", "vkDestroyBuffer",
++            "vkCreateImage", "vkDestroyImage", "vkCreateSampler", "vkDestroySampler",
++            "vkCreateShaderModule", "vkDestroyShaderModule",
++        };
++        fprintf(stderr, "kumquat: gfxstream: Vulkan 1.0 entry points missing from the instance:");
++        for (const char* name : kCore10Names) {
++            if (ivk->vkGetInstanceProcAddr(emulation->mInstance, name) == nullptr) {
++                fprintf(stderr, " %s", name);
++            }
++        }
++        fprintf(stderr, "\n");
+     }
+ 
+     if (ivk->vkEnumerateInstanceVersion) {
