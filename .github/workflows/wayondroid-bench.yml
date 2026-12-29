@@ -135,34 +135,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p images
-          fetch() {
-            json="$1"; name="$2"
-            url=$(curl -sSfL --retry 5 --retry-delay 5 "$json" | jq -r '.response[0].url')
-            case "$url" in
-              https://*) ;;
-              *) echo "ERROR: no url in $json (got '$url')" >&2; exit 1 ;;
-            esac
-            echo "$name <- $url"
-            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "images/$name.zip" "$url"
-            unzip -tq "images/$name.zip"
-            unzip -oq "images/$name.zip" -d images
-            rm -f "images/$name.zip"
-            # The archive may name the image after its build rather than
-            # system.img: take the one .img it brought, if there is exactly one.
-            if [ ! -s "images/$name.img" ]; then
-              found=$(find images -maxdepth 1 -name '*.img' ! -name 'system.img' ! -name 'vendor.img' | head -2)
-              if [ "$(echo "$found" | grep -c .)" = "1" ]; then
-                mv "$found" "images/$name.img"
-              fi
-            fi
-            if [ ! -s "images/$name.img" ]; then
-              echo "ERROR: $name.img missing or empty after unzip" >&2
-              ls -l images >&2
-              exit 1
-            fi
-          }
-          fetch https://ota.waydro.id/system/lineage/waydroid_arm64_only/VANILLA.json system
-          fetch https://ota.waydro.id/vendor/waydroid_arm64_only/MAINLINE.json vendor
+          bash .github/scripts/fetch-image.sh \
+            "$(curl -sSfL https://ota.waydro.id/system/lineage/waydroid_arm64_only/VANILLA.json | jq -r '.response[0].url')" \
+            "-" images system
+          bash .github/scripts/fetch-image.sh \
+            "$(curl -sSfL https://ota.waydro.id/vendor/waydroid_arm64_only/MAINLINE.json | jq -r '.response[0].url')" \
+            "-" images vendor
           ls -l images
 
       - name: Pack the .vrom
@@ -227,34 +205,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p images-a10
-          fetch() {
-            name="$1"; url="$2"; want="$3"
-            echo "$name <- $url"
-            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "images-a10/$name.zip" "$url"
-            got=$(sha256sum "images-a10/$name.zip" | cut -d' ' -f1)
-            if [ "$got" != "$want" ]; then
-              echo "ERROR: $name.zip sha256 $got, expected $want" >&2
-              exit 1
-            fi
-            unzip -tq "images-a10/$name.zip"
-            unzip -oq "images-a10/$name.zip" -d images-a10
-            rm -f "images-a10/$name.zip"
-            if [ ! -s "images-a10/$name.img" ]; then
-              found=$(find images-a10 -maxdepth 1 -name '*.img' ! -name 'system.img' ! -name 'vendor.img' | head -2)
-              if [ "$(echo "$found" | grep -c .)" = "1" ]; then mv "$found" "images-a10/$name.img"; fi
-            fi
-            if [ ! -s "images-a10/$name.img" ]; then
-              echo "ERROR: $name.img missing or empty after unzip" >&2
-              ls -l images-a10 >&2
-              exit 1
-            fi
-          }
-          fetch system \
+          bash .github/scripts/fetch-image.sh \
             "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-17.1-20220723-VANILLA-waydroid_arm64-system.zip/download" \
-            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91"
-          fetch vendor \
+            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91" images-a10 system
+          bash .github/scripts/fetch-image.sh \
             "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-17.1-20220723-MAINLINE-waydroid_arm64-vendor.zip/download" \
-            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21"
+            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10 vendor
           ls -l images-a10
 
       - name: Pack the Android 10 .vrom
@@ -309,33 +265,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq e2fsprogs binutils
           mkdir -p images-a10g ang20
-          fetch() {
-            name="$1"; url="$2"; want="$3"; dir="$4"
-            echo "$name <- $url"
-            curl -fL --retry 5 --retry-delay 10 --retry-all-errors -o "$dir/$name.zip" "$url"
-            got=$(sha256sum "$dir/$name.zip" | cut -d' ' -f1)
-            if [ "$got" != "$want" ]; then
-              echo "ERROR: $name.zip sha256 $got, expected $want" >&2
-              exit 1
-            fi
-            unzip -tq "$dir/$name.zip"
-            unzip -oq "$dir/$name.zip" -d "$dir"
-            rm -f "$dir/$name.zip"
-            if [ ! -s "$dir/$name.img" ]; then
-              found=$(find "$dir" -maxdepth 1 -name '*.img' ! -name 'system.img' ! -name 'vendor.img' | head -2)
-              if [ "$(echo "$found" | grep -c .)" = "1" ]; then mv "$found" "$dir/$name.img"; fi
-            fi
-            test -s "$dir/$name.img" || { echo "ERROR: $name.img missing" >&2; exit 1; }
-          }
-          fetch system \
+          bash .github/scripts/fetch-image.sh \
             "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_arm64/lineage-17.1-20220723-VANILLA-waydroid_arm64-system.zip/download" \
-            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91" images-a10g
-          fetch vendor \
+            "fc600f3cfa994c8d5619386b7ef764307731102a4ebd854424487f7858a04d91" images-a10g system
+          bash .github/scripts/fetch-image.sh \
             "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64/lineage-17.1-20220723-MAINLINE-waydroid_arm64-vendor.zip/download" \
-            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10g
-          fetch vendor20 \
+            "4a40747f9a9a5ecdc7d881cf546232a9a8ff68b90ecd489a90f6d6499175da21" images-a10g vendor
+          bash .github/scripts/fetch-image.sh \
             "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_arm64_only/lineage-20.0-20261022-MAINLINE-waydroid_arm64_only-vendor.zip/download" \
-            "b634f6376cd20accfa835a78381e16f076057f8ca9a538a17282f25af04b44cc" ang20
+            "b634f6376cd20accfa835a78381e16f076057f8ca9a538a17282f25af04b44cc" ang20 vendor
           ls -l images-a10g ang20
 
       - name: Lift ANGLE into the 17.1 vendor image
