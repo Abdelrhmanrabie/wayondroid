@@ -233,6 +233,14 @@ EOF
 # host pass because it is a different gfxstream configuration.
 build_guest_gles() {
     local abi="$1"
+    # At the pinned gfxstream commit the guest side has no meson build at all:
+    # it is Soong (guest/Android.bp) and Bazel (guest/*/BUILD.bazel) only, and
+    # the 'gfxstream-build' meson option is unused. Say that once and skip,
+    # rather than failing a meson setup that cannot succeed.
+    if [ ! -f "$GFXSTREAM_DIR/guest/meson.build" ]; then
+        echo "==> [$abi] guest GLES encoder: gfxstream's guest side is Soong/Bazel only at this commit, skipping" >&2
+        return 1
+    fi
     local triple jni_abi cpu_family
     case "$abi" in
         aarch64) triple=aarch64-linux-android; jni_abi=arm64-v8a; cpu_family=aarch64 ;;

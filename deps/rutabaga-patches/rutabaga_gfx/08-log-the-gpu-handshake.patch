@@ -112,7 +112,7 @@ index ca03272..76796bb 100644
 +                                    // initialises the host's Vulkan, and while
 +                                    // it runs the guest's first request goes
 +                                    // unanswered, so say how long it took.
-+                                    eprintln!("kumquat: building the host renderer (gfxstream + Vulkan)");
++                                    eprintln!("kumquat: building the host renderer for capset {}", self.capset_names);
 +                                    let started = Instant::now();
 +                                    // A build that never returns must not look
 +                                    // like an idle server from outside: this

@@ -261,10 +261,15 @@ std::string rootless_rc(bool own_audio_hal, bool gpu, int ram_mb, const std::str
 // driver, or its kumquat socket leaks into every fork and zygote's fd
 // check aborts.
 std::string waydroid_prop(int dpi, bool gpu, const std::string& egl_driver, const std::string& vulkan_driver) {
+    // With the gfxstream EGL driver the host serves the GLES capset only, so a
+    // guest pointed at a Vulkan HAL would find nothing there: leave
+    // ro.hardware.vulkan unset and let apps fall back to GLES.
+    const bool gles_host = gpu && egl_driver == "gfxstream";
     return std::string(gpu ? "ro.hardware.gralloc=vine\n" : "ro.hardware.gralloc=default\n") +
            "ro.hardware.egl=" + egl_driver + "\n" +
-           (gpu ? "ro.hardware.vulkan=gfxstream\nro.vendor.vine.gpu=1\nro.zygote.disable_gl_preload=true\n"
-                : (vulkan_driver.empty() ? "" : "ro.hardware.vulkan=" + vulkan_driver + "\n")) +
+           (gles_host ? "ro.vendor.vine.gpu=1\nro.zygote.disable_gl_preload=true\n"
+                      : (gpu ? "ro.hardware.vulkan=gfxstream\nro.vendor.vine.gpu=1\nro.zygote.disable_gl_preload=true\n"
+                             : (vulkan_driver.empty() ? "" : "ro.hardware.vulkan=" + vulkan_driver + "\n"))) +
            "sys.use_memfd=true\n"
            // Codec2 takes linear buffers from DMA-BUF heaps, which apps
            // can't open: gralloc blobs instead (ION | BUFFERQUEUE | BLOB)
@@ -834,6 +839,9 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         // always whether it is looking at our driver or at nothing.
         std::string g = "guest graphics wiring\n";
         g += "ro.hardware.egl     = " + egl_driver + "\n";
+        g += std::string("guest egl encoder   = ") +
+             (gfxstream_egl ? "staged, the guest's GLES runs on the host's GLES"
+                            : "not built, the guest stays on ANGLE over the host's Vulkan") + "\n";
         g += "ro.hardware.vulkan  = " + std::string(gpu_ready ? "gfxstream" : (vulkan_driver.empty() ? "(unset)" : vulkan_driver)) + "\n";
         g += "ro.hardware.gralloc = " + gralloc_driver + "\n";
         if (o.gpu && !gpu_ready) g += "gpu requested but not staged: the guest is told to use the software path\n";

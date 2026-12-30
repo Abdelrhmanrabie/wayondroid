@@ -440,6 +440,28 @@ bool Instance::launch_services(std::string* error) {
             note += probe_staged_driver(staged, driver) + "\n";
         }
         std::vector<std::string> kumquat_env;
+        // Which capset the host serves has to match what the guest's EGL driver
+        // can speak. With gfxstream's guest encoder staged, the guest's GLES
+        // runs on the host's GLES and the host needs the GLES capset (and
+        // ANDROID_EGL_ON_EGL, or gfxstream takes the Vulkan path anyway).
+        // Without it the guest is on ANGLE over the host's Vulkan, and asking
+        // for GLES only breaks it: the host then builds EGL-on-EGL buffers the
+        // Vulkan renderer refuses ("Data buffers should be vulkanOnly").
+        bool guest_gles = false;
+        for (const char* name : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
+            if (is_regular_file(cfg_.lib_dir + "/" + name)) {
+                guest_gles = true;
+                break;
+            }
+        }
+        if (guest_gles) {
+            kumquat_env.push_back("VINE_GPU_CAPS=gfxstream-gles");
+            kumquat_env.push_back("ANDROID_EGL_ON_EGL=1");
+            note += "host capset: gfxstream-gles (guest EGL is gfxstream's)\n";
+        } else {
+            kumquat_env.push_back("VINE_GPU_CAPS=gfxstream-vulkan");
+            note += "host capset: gfxstream-vulkan (no guest GLES encoder; EGL-on-EGL off)\n";
+        }
         // gfxstream takes ANDROID_EMU_VK_LOADER_PATH to be a *loader*, and a raw
         // vendor driver is not one: pointed at the staged copy it dlopens, is
         // logged as "Added library", and then finds no dispatch table at all

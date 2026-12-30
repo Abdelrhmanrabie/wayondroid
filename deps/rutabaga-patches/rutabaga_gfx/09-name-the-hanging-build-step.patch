@@ -106,7 +106,7 @@ index 76796bb..c7233c5 100644
      GpuListener,
      GpuConnection(Box<KumquatGpuConnection>),
 @@ -201,18 +249,51 @@ impl Kumquat {
-                                     eprintln!("kumquat: building the host renderer (gfxstream + Vulkan)");
+                                     eprintln!("kumquat: building the host renderer for capset {}", self.capset_names);
                                      let started = Instant::now();
                                      // A build that never returns must not look
 -                                    // like an idle server from outside: this
