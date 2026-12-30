@@ -639,3 +639,34 @@ target for this driver and the half-mode is the answer: Mesa/llvmpipe for the
 render engine with `gralloc.vine` kept for composition, behind the GPU toggle.
 That is a guest-side change (`ro.hardware.egl=mesa` with `gralloc=vine`), and it
 costs CPU rasterisation of every app frame while composition stays on the host.
+
+## The GLES path: the guest's GLES on the host's GLES
+
+Everything above this section is the Vulkan road: the guest's ANGLE talks Vulkan
+to gfxstream's host renderer, which talks to the host's Vulkan, and its compositor
+then asks for memory types Mali does not have. Other projects do not work that
+way, and gfxstream does not have to either: its `EglOnEgl` renderer runs the
+guest's GLES calls on the host's own EGL/GLES, which is the path every driver
+supports.
+
+Turning it on takes three pieces, all in this bundle:
+
+- `scripts/gpu/build-gfxstream-backend.sh` builds the host backend with
+  `-Ddecoders=gles,vulkan` (it was Vulkan-only), and adds a second pass that
+  builds gfxstream's **guest GLES encoder** (`-Dgfxstream-build=guest
+  -Ddecoders=gles`) and stages whatever EGL/GLES libraries it produces into the
+  APK's library directory. A guest encoder that fails to build only logs a
+  warning: the APK still ships, on the Vulkan path.
+- `vine_kumquat` now negotiates `gfxstream-gles` first (then
+  `gfxstream-vulkan`), sets `ANDROID_EGL_ON_EGL=1` because gfxstream's host only
+  takes the EGL path when it is set, and logs the capset it asked for.
+  `VINE_GPU_CAPS` overrides the list.
+- prep stages the guest encoder into `/vendor/lib64/egl/libEGL_gfxstream.so` when
+  it is present and puts `gfxstream` first in the EGL driver order, so
+  `ro.hardware.egl=gfxstream` in the guest. ANGLE stays as the fallback.
+
+The Vulkan compositor keeps its memory-type fix and stays available through
+`VINE_GPU_CAPS=gfxstream-vulkan`; it is no longer the default. What to look for
+in the log: `capset gfxstream-gles:gfxstream-vulkan`, gfxstream's own line about
+the renderer it built, `frame buffer initialized`, and then whether
+SurfaceFlinger registers.

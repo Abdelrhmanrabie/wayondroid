@@ -1,7 +1,8 @@
 #!/bin/bash
-# Cross-compile gfxstream's host renderer (libgfxstream_backend.so) for
-# Android via the NDK. Vulkan-only build — no GLES, no composer — to
-# keep the dep surface minimal for the bridge bring-up.
+# Cross-compile gfxstream for Android via the NDK: the host renderer
+# (libgfxstream_backend.so) with the GLES and Vulkan decoders, and the guest
+# GLES encoder that lets the host's EglOnEgl renderer run the guest's GLES on
+# the host's own EGL/GLES.
 #
 # Output (per --abi):
 #   build/gfxstream-android-<abi>/libgfxstream_backend.so
@@ -132,12 +133,27 @@ EOF
 
     # ── Configure + build ──
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
-        meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
-            --cross-file "$OUT_DIR/cross.txt" \
-            -Dgfxstream-build=host \
-            -Ddecoders=auto \
-            --buildtype release \
-            -Ddefault_library=shared
+        # The GLES decoder is the renderer that runs the guest's GLES on the
+        # host's own EGL/GLES (gfxstream calls it EglOnEgl). It is the path that
+        # is mature on every driver, and it is what this build was missing: with
+        # only the Vulkan decoder the renderer goes through the host's Vulkan and
+        # its compositor. Ask for both, and fall back to auto if the GLES side
+        # cannot be configured here - a host without it still builds.
+        if ! meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
+                --cross-file "$OUT_DIR/cross.txt" \
+                -Dgfxstream-build=host \
+                -Ddecoders=gles,vulkan \
+                --buildtype release \
+                -Ddefault_library=shared; then
+            echo "==> [$abi] WARNING: host build without the GLES decoder (meson setup failed); retrying with decoders=auto" >&2
+            rm -rf "$BUILD_DIR"
+            meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
+                --cross-file "$OUT_DIR/cross.txt" \
+                -Dgfxstream-build=host \
+                -Ddecoders=auto \
+                --buildtype release \
+                -Ddefault_library=shared
+        fi
     fi
     ninja -C "$BUILD_DIR" host/libgfxstream_backend.so
 
@@ -164,6 +180,54 @@ EOF
     ls -la "$JNILIBS_DIR/libgfxstream_backend.so" "$JNILIBS_DIR/libc++_shared.so"
 }
 
+# ── Guest GLES encoder ──
+# The host side of EglOnEgl needs a guest that speaks the gfxstream GLES
+# protocol. That encoder is gfxstream's own guest build, and it is what the
+# guest's /vendor/lib64/egl gets instead of ANGLE. Built separately from the
+# host pass because it is a different gfxstream configuration.
+build_guest_gles() {
+    local abi="$1"
+    local triple jni_abi cpu_family
+    case "$abi" in
+        aarch64) triple=aarch64-linux-android; jni_abi=arm64-v8a; cpu_family=aarch64 ;;
+        x86_64)  triple=x86_64-linux-android;  jni_abi=x86_64;     cpu_family=x86_64 ;;
+        *) echo "ERROR: bad abi: $abi" >&2; return 1 ;;
+    esac
+    local CC="$NDK_BIN/${triple}${API}-clang"
+    local CXX="$NDK_BIN/${triple}${API}-clang++"
+    local OUT_DIR="$REPO_DIR/build/gfxstream-guest-$abi"
+    local BUILD_DIR="$GFXSTREAM_DIR/build-guest-$abi"
+    local JNILIBS_DIR="$REPO_DIR/app/src/main/jniLibs/$jni_abi"
+    mkdir -p "$OUT_DIR" "$JNILIBS_DIR"
+    cp -f "$REPO_DIR/build/gfxstream-android-$abi/cross.txt" "$OUT_DIR/cross.txt"
+    if [ ! -f "$BUILD_DIR/build.ninja" ]; then
+        meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
+            --cross-file "$OUT_DIR/cross.txt" \
+            -Dgfxstream-build=guest \
+            -Ddecoders=gles \
+            --buildtype release \
+            -Ddefault_library=shared || return 1
+    fi
+    ninja -C "$BUILD_DIR" || return 1
+    # Names differ between gfxstream versions (libEGL_emulation/libGLESv2_enc
+    # vs libEGL_gfxstream/libGLESv2_gfxstream), so take what was produced.
+    local found=0
+    while IFS= read -r lib; do
+        cp -f "$lib" "$OUT_DIR/"
+        cp -f "$lib" "$JNILIBS_DIR/"
+        echo "==> [$abi] guest GLES: $(basename "$lib")"
+        found=$((found + 1))
+    done < <(find "$BUILD_DIR" -name 'libEGL*.so' -o -name 'libGLESv2*.so' -o -name 'libGLESv1*.so' | sort)
+    [ "$found" -gt 0 ] || { echo "ERROR: [$abi] the guest build produced no EGL/GLES library" >&2; return 1; }
+}
+
 for abi in $ABIS; do
     build_one "$abi"
+done
+for abi in $ABIS; do
+    if ! build_guest_gles "$abi"; then
+        # A guest encoder that cannot be built must not take the APK down: the
+        # Vulkan path still works without it, and the log says so.
+        echo "==> [$abi] WARNING: guest GLES encoder not built; the guest stays on the Vulkan path" >&2
+    fi
 done

@@ -784,9 +784,33 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // and shears every surface that has insets, which is most system dialogs; the
     // image's own Mesa draws those correctly and is the faster software path
     // (waydroid/android_hardware_waydroid behaviour, mirrored here).
-    const std::vector<const char*> egl_order =
+    // The guest half of EglOnEgl: gfxstream's own GLES encoder, built next to the
+    // host backend. When it is there the guest's EGL is gfxstream's, and its GLES
+    // calls are forwarded to the host's GLES - the path that is mature on every
+    // driver. ANGLE on the guest's Vulkan HAL stays as the fallback, because that
+    // one has to go through the host's Vulkan and its compositor.
+    bool gfxstream_egl = false;
+    if (o.gpu) {
+        for (const char* candidate : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
+            const std::string from = o.lib_dir + "/" + candidate;
+            if (!is_regular_file(from)) continue;
+            if (!mkdirs_or_fail(R + "/vendor/lib64/egl", error) ||
+                !copy_mode(from, R + "/vendor/lib64/egl/libEGL_gfxstream.so", 0644, error))
+                return false;
+            for (const char* gles : {"libGLESv2_gfxstream.so", "libGLESv2_enc.so"}) {
+                const std::string g = o.lib_dir + "/" + gles;
+                if (is_regular_file(g) &&
+                    !copy_mode(g, R + "/vendor/lib64/egl/libGLESv2_gfxstream.so", 0644, error))
+                    return false;
+            }
+            gfxstream_egl = true;
+            break;
+        }
+    }
+    std::vector<const char*> egl_order =
         gpu_ready ? std::vector<const char*>{"angle", "swiftshader", "mesa"}
                   : std::vector<const char*>{"mesa", "swiftshader", "angle"};
+    if (gfxstream_egl) egl_order.insert(egl_order.begin(), "gfxstream");
     std::string egl_driver;
     for (const char* candidate : egl_order) {
         const std::string name = std::string("libEGL_") + candidate + ".so";

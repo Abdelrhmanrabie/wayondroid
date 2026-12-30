@@ -170,11 +170,27 @@ fn main() {
         std::env::set_var("ANDROID_EMU_RENDERER", "host");
         eprintln!("vine_kumquat: ANDROID_EMU_RENDERER was unset, using host");
     }
+    // Which capset the guest negotiates decides which renderer the host builds.
+    // "gfxstream-gles" is the one that runs the guest's GLES on the host's own
+    // EGL/GLES (gfxstream calls it EglOnEgl); "gfxstream-vulkan" goes through
+    // the host's Vulkan and its compositor. The GLES path is mature on every
+    // driver, so it is the default; VINE_GPU_CAPS brings the other one back.
+    let capset = std::env::var("VINE_GPU_CAPS").unwrap_or_else(|_| "gfxstream-gles:gfxstream-vulkan".into());
+    // gfxstream's host only takes the EGL path when this is set, even with the
+    // GLES decoder compiled in.
+    if std::env::var_os("ANDROID_EGL_ON_EGL").is_none() {
+        std::env::set_var("ANDROID_EGL_ON_EGL", "1");
+    }
+    eprintln!(
+        "vine_kumquat: capset {} (VINE_GPU_CAPS), ANDROID_EGL_ON_EGL={}",
+        capset,
+        std::env::var("ANDROID_EGL_ON_EGL").unwrap_or_default()
+    );
     let socket = args[1].clone();
     let _ = kumquat_virtio::rutabaga_gfx::set_ahb_export_callback(ahb_export);
     let _ = std::fs::remove_file(&socket);
     let mut kumquat = match KumquatBuilder::new()
-        .set_capset_names("gfxstream-vulkan".into())
+        .set_capset_names(capset.clone())
         // Needs /dev/udmabuf, which apps may not open; FATAL when it fails
         .set_renderer_features("VulkanAllocateHostVisibleAsUdmabuf:disabled".into())
         .set_gpu_socket(Some(socket.clone()))
