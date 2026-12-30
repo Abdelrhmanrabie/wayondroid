@@ -205,7 +205,7 @@ for f in "$GFXSTREAM_DIR"/guest/egl/*.cpp \
          "$MESA_GUEST"/platform/kumquat/{VirtGpuKumquatDevice,VirtGpuKumquatBlob,VirtGpuKumquatBlobMapping,VirtGpuKumquatSync}.cpp \
          "$MESA_GUEST"/GoldfishAddressSpace/{AddressSpaceStream,VirtioGpuAddressSpaceStream,GoldfishAddressSpaceStream,goldfish_address_space}.cpp \
          "$MESA_GUEST"/android/{GrallocGoldfish,ANativeWindowAndroid}.cpp \
-         "$REPO_DIR"/gpu/gles/shim/{platform_stubs,gralloc_platform}.cpp; do
+         "$REPO_DIR"/gpu/gles/shim/{platform_stubs,gralloc_platform,ahb_native_handle}.cpp; do
     [ -f "$f" ] || continue
     obj="$OUT_DIR/obj-egl/$(basename "$f" .cpp).o"
     [ -f "$obj" ] || compile "$obj" "$f" -DLOG_TAG='"EGL_gfxstream"'
