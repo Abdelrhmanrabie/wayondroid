@@ -1,7 +1,8 @@
 From: tawc
 Origin: own
 
-Give the guest's gfxstream EGL driver the only transport it has.
+Give the guest's gfxstream EGL driver the only transport it has, and the capset
+the host is actually serving.
 
 HostConnection picks a transport from ro.boot.hardware.gltransport, and for
 GLES capsets a "virtio-gpu-*" value still means the qemu pipe unless the
@@ -15,6 +16,14 @@ ro.boot.* properties cannot be set from a property file - init takes them
 from the kernel cmdline, which this guest never parses - so the driver has to
 reach the right transport without one. When the guest's EGL is "gfxstream"
 there is exactly one answer, so return it.
+
+The same property then decides the capset. The address-space case asked for
+kCapsetGfxStreamVulkan unconditionally ("Ranchu HWC needs to be modified to
+pass in right capset"), but the host serves exactly one capset and it is
+VINE_GPU_CAPS that says which. With the host on gfxstream-gles the guest was
+opening a Vulkan device the host does not have, and the ring blob the stream
+then created came back as "failed to create ring blob" - a guest that never
+boots, with the failure three layers away from its cause.
 
 --- a/guest/OpenglSystemCommon/HostConnection.cpp
 +++ b/guest/OpenglSystemCommon/HostConnection.cpp
@@ -34,3 +43,26 @@ there is exactly one answer, so return it.
      transport = android::base::GetProperty("ro.boot.hardware.gltransport", "");
  #else
      const char* transport_envvar = getenv("GFXSTREAM_TRANSPORT");
+@@ -202,11 +211,18 @@
+             break;
+         }
+         case HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE: {
+-            // Use kCapsetGfxStreamVulkan for now, Ranchu HWC needs to be modified to pass in
+-            // right capset.
+-            auto device = VirtGpuDevice::getInstance(kCapsetGfxStreamVulkan);
++            // tawc: the host serves exactly one capset, and the guest's EGL
++            // driver is what decides which one. Asking for Vulkan while the
++            // host is on gfxstream-gles is a device the host does not have, and
++            // the ring blob the stream then asks for comes back as "failed to
++            // create ring blob" and a guest that never boots.
++            const enum VirtGpuCapset addressSpaceCapset =
++                android::base::GetProperty("ro.hardware.egl", "") == "gfxstream"
++                    ? kCapsetGfxStreamGles
++                    : kCapsetGfxStreamVulkan;
++            auto device = VirtGpuDevice::getInstance(addressSpaceCapset);
+             auto deviceHandle = device->getDeviceHandle();
+-            auto stream = createVirtioGpuAddressSpaceStream(kCapsetGfxStreamVulkan);
++            auto stream = createVirtioGpuAddressSpaceStream(addressSpaceCapset);
+             if (!stream) {
+                 GFXSTREAM_ERROR("Failed to create virtgpu AddressSpaceStream.");
+                 return nullptr;

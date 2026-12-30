@@ -1,0 +1,33 @@
+From: tawc
+Origin: own
+
+Say why the ring blob's shared memory could not be allocated.
+
+virtio_gpu_ring_blob.cpp reports only that SharedMemory::create failed. The
+difference between "the sandbox refuses memfd_create", "the size is wrong" and
+"the seal was refused" is the whole diagnosis, and the guest sees nothing but
+"Failed to create virtgpu AddressSpaceStream" three layers up.
+
+--- a/host/virtio_gpu_ring_blob.cpp
++++ b/host/virtio_gpu_ring_blob.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include "virtio_gpu_ring_blob.h"
+ 
++#include <cstring>
+ #include <string>
+ 
+ #include "gfxstream/common/logging.h"
+@@ -56,7 +57,11 @@
+     auto shmem = std::make_unique<SharedMemory>(name, size);
+     int ret = shmem->create(0600);
+     if (ret) {
+-        GFXSTREAM_ERROR("Failed to allocate ring blob shared memory.");
++        // tawc: the error alone does not say why the allocation failed, and the
++        // difference between "the sandbox forbids memfd_create", "the size is
++        // wrong" and "the seal was refused" is the whole diagnosis.
++        GFXSTREAM_ERROR("Failed to allocate ring blob shared memory: err %d (%s), size %llu, name %s",
++                        ret, strerror(ret < 0 ? -ret : ret), (unsigned long long)size, name.c_str());
+         return nullptr;
+     }
+ 
