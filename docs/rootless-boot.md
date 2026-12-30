@@ -670,3 +670,26 @@ The Vulkan compositor keeps its memory-type fix and stays available through
 in the log: `capset gfxstream-gles:gfxstream-vulkan`, gfxstream's own line about
 the renderer it built, `frame buffer initialized`, and then whether
 SurfaceFlinger registers.
+
+## The decoder list, and why the link failed
+
+Switching the host build from `-Ddecoders=auto` to `-Ddecoders=gles,vulkan` broke
+the link:
+
+    ld.lld: error: undefined symbol:
+      gfxstream::renderControl_decoder_context_t::decode(void*, unsigned long, ...)
+
+gfxstream builds that decoder only under the composer decoder
+(`host/meson.build`: `if use_composer: subdir('renderControl_dec')`), and the host
+backend links against it once GLES is enabled. `auto` happens to mean
+`gles,vulkan,composer`, which is why the old build linked: the GLES decoder was
+already in it, and the script's header ("Vulkan-only, no GLES") was stale. The
+explicit list now names all three, so the requirement is visible rather than
+implied by an `auto`.
+
+Two checks keep that class of failure out of CI: the script warns before the
+link if the build graph has no renderControl decoder, and after the build it
+runs `nm -D` on `libgfxstream_backend.so` and fails with the symbol names if any
+`gfxstream` symbol is still undefined, or if the entry points the server calls
+(`stream_renderer_init`, `stream_renderer_resource_create`,
+`stream_renderer_create_blob`) are missing.

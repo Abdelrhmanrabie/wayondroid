@@ -139,10 +139,15 @@ EOF
         # only the Vulkan decoder the renderer goes through the host's Vulkan and
         # its compositor. Ask for both, and fall back to auto if the GLES side
         # cannot be configured here - a host without it still builds.
+        # composer is in the list because the host backend links the
+        # renderControl decoder unconditionally once GLES is on, and gfxstream
+        # only builds it under the composer decoder (host/meson.build:
+        # `if use_composer: subdir('renderControl_dec')`). Without it the link
+        # fails on renderControl_decoder_context_t::decode.
         if ! meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
                 --cross-file "$OUT_DIR/cross.txt" \
                 -Dgfxstream-build=host \
-                -Ddecoders=gles,vulkan \
+                -Ddecoders=gles,vulkan,composer \
                 --buildtype release \
                 -Ddefault_library=shared; then
             echo "==> [$abi] WARNING: host build without the GLES decoder (meson setup failed); retrying with decoders=auto" >&2
@@ -155,10 +160,40 @@ EOF
                 -Ddefault_library=shared
         fi
     fi
+    # Pre-link check: the renderControl decoder must be in the build graph, or
+    # the backend links without it and ld.lld reports the missing symbol long
+    # after the configuration mistake. A warning, not an error, because the
+    # target name is gfxstream's to change.
+    if ! grep -qE "renderControl|libcomposer" "$BUILD_DIR/build.ninja" 2>/dev/null; then
+        echo "==> [$abi] WARNING: no renderControl decoder in the build graph; the backend may fail to link" >&2
+    fi
     ninja -C "$BUILD_DIR" host/libgfxstream_backend.so
 
     # ── Stage outputs ──
     cp "$BUILD_DIR/host/libgfxstream_backend.so" "$OUT_DIR/"
+
+    # ── Link guard ──
+    # A decoder combination that leaves the backend with an undefined symbol of
+    # its own reaches CI as an ld.lld dump naming nothing useful. Check the
+    # built library instead: every gfxstream symbol it imports must be defined
+    # inside it, and the entry points the server calls must be there.
+    local NM
+    NM="$(ls "$NDK_BIN"/llvm-nm 2>/dev/null || command -v llvm-nm || command -v nm)"
+    [ -n "$NM" ] || { echo "ERROR: no llvm-nm/nm to check the backend with" >&2; return 1; }
+    local undefined
+    undefined="$("$NM" -D --undefined-only "$OUT_DIR/libgfxstream_backend.so" 2>/dev/null | grep -E '_ZN9gfxstream|_ZN3gfx' | head -20)"
+    if [ -n "$undefined" ]; then
+        echo "ERROR: libgfxstream_backend.so has undefined gfxstream symbols - the decoder list is incomplete:" >&2
+        echo "$undefined" >&2
+        return 1
+    fi
+    for symbol in stream_renderer_init stream_renderer_resource_create stream_renderer_create_blob; do
+        if ! "$NM" -D --defined-only "$OUT_DIR/libgfxstream_backend.so" 2>/dev/null | grep -q " $symbol$"; then
+            echo "ERROR: libgfxstream_backend.so does not define $symbol" >&2
+            return 1
+        fi
+    done
+    echo "==> [$abi] link guard: no undefined gfxstream symbols, entry points present"
 
     # Stage as a real shared lib alongside libcompositor.so. The compositor
     # crate links against `gfxstream_backend` via rutabaga_gfx's gfxstream
@@ -201,12 +236,23 @@ build_guest_gles() {
     mkdir -p "$OUT_DIR" "$JNILIBS_DIR"
     cp -f "$REPO_DIR/build/gfxstream-android-$abi/cross.txt" "$OUT_DIR/cross.txt"
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
-        meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
-            --cross-file "$OUT_DIR/cross.txt" \
-            -Dgfxstream-build=guest \
-            -Ddecoders=gles \
-            --buildtype release \
-            -Ddefault_library=shared || return 1
+        # Same reason as the host: the renderControl decoder comes from the
+        # composer decoder, and the GLES encoder references it.
+        if ! meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
+                --cross-file "$OUT_DIR/cross.txt" \
+                -Dgfxstream-build=guest \
+                -Ddecoders=gles,composer \
+                --buildtype release \
+                -Ddefault_library=shared; then
+            echo "==> [$abi] guest build without the composer decoder; retrying with gles only" >&2
+            rm -rf "$BUILD_DIR"
+            meson setup "$BUILD_DIR" "$GFXSTREAM_DIR" \
+                --cross-file "$OUT_DIR/cross.txt" \
+                -Dgfxstream-build=guest \
+                -Ddecoders=gles \
+                --buildtype release \
+                -Ddefault_library=shared || return 1
+        fi
     fi
     ninja -C "$BUILD_DIR" || return 1
     # Names differ between gfxstream versions (libEGL_emulation/libGLESv2_enc
