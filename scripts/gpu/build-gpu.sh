@@ -5,6 +5,10 @@
 #   libvine_kumquat.so                          the GPU and gralloc server
 #   libvine_vk_gfxstream.so                     the guest's Vulkan HAL,
 #                                               copied into its /vendor
+#   libEGL_gfxstream.so, libGLESv2_gfxstream.so,
+#   libGLESv1_CM_gfxstream.so                   the guest's GLES driver: EGL
+#                                               and both encoders, copied into
+#                                               its /vendor/lib64/egl
 # Usage: scripts/gpu/build-gpu.sh [--clean]
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,6 +25,12 @@ mkdir -p "$JNI"
 ANDROID_HOME="$ANDROID_HOME" "$SCRIPT_DIR/build-gfxstream-backend.sh" --abi=aarch64 "$@"
 ANDROID_HOME="$ANDROID_HOME" "$SCRIPT_DIR/build-mesa-gfxstream-android.sh" "$@"
 cp "$REPO_DIR/build/mesa-android-aarch64/vulkan.gfxstream.so" "$JNI/libvine_vk_gfxstream.so"
+# The guest's GLES driver. Built after Mesa because it links the same kumquat
+# FFI static library the Vulkan HAL does.
+ANDROID_HOME="$ANDROID_HOME" "$SCRIPT_DIR/build-gles-gfxstream-android.sh" "$@"
+for lib in libEGL_gfxstream.so libGLESv2_gfxstream.so libGLESv1_CM_gfxstream.so; do
+    cp "$REPO_DIR/build/gles-android-aarch64/$lib" "$JNI/$lib"
+done
 
 dep_apply_patches rutabaga_gfx "$REPO_DIR/deps/rutabaga-patches/rutabaga_gfx"
 # GFXSTREAM_PATH skips pkg-config, which is what would turn on
@@ -38,4 +48,5 @@ CC="$NDK_BIN/aarch64-linux-android28-clang"
   cargo build --release --target aarch64-linux-android )
 cp "$REPO_DIR/build/kumquat/aarch64-linux-android/release/vine_kumquat" "$JNI/libvine_kumquat.so"
 "$NDK_BIN/llvm-strip" "$JNI/libvine_kumquat.so"
-ls -la "$JNI"/libgfxstream_backend.so "$JNI"/libvine_kumquat.so "$JNI"/libvine_vk_gfxstream.so
+ls -la "$JNI"/libgfxstream_backend.so "$JNI"/libvine_kumquat.so "$JNI"/libvine_vk_gfxstream.so \
+      "$JNI"/libEGL_gfxstream.so "$JNI"/libGLESv2_gfxstream.so "$JNI"/libGLESv1_CM_gfxstream.so

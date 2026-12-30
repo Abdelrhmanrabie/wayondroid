@@ -799,14 +799,26 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         for (const char* candidate : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
             const std::string from = o.lib_dir + "/" + candidate;
             if (!is_regular_file(from)) continue;
-            if (!mkdirs_or_fail(R + "/vendor/lib64/egl", error) ||
-                !copy_mode(from, R + "/vendor/lib64/egl/libEGL_gfxstream.so", 0644, error))
-                return false;
+            // EGL without a GLES encoder is a black screen with no log line, so
+            // the EGL driver only counts when the GLES2 encoder is there too.
+            // GLES1 is optional: the same encoder source built separately, and
+            // only old apps load it.
+            std::string gles2_from;
             for (const char* gles : {"libGLESv2_gfxstream.so", "libGLESv2_enc.so"}) {
                 const std::string g = o.lib_dir + "/" + gles;
-                if (is_regular_file(g) &&
-                    !copy_mode(g, R + "/vendor/lib64/egl/libGLESv2_gfxstream.so", 0644, error))
+                if (is_regular_file(g)) { gles2_from = g; break; }
+            }
+            if (gles2_from.empty()) continue;
+            if (!mkdirs_or_fail(R + "/vendor/lib64/egl", error) ||
+                !copy_mode(from, R + "/vendor/lib64/egl/libEGL_gfxstream.so", 0644, error) ||
+                !copy_mode(gles2_from, R + "/vendor/lib64/egl/libGLESv2_gfxstream.so", 0644, error))
+                return false;
+            for (const char* gles : {"libGLESv1_CM_gfxstream.so", "libGLESv1_CM_enc.so"}) {
+                const std::string g = o.lib_dir + "/" + gles;
+                if (!is_regular_file(g)) continue;
+                if (!copy_mode(g, R + "/vendor/lib64/egl/libGLESv1_CM_gfxstream.so", 0644, error))
                     return false;
+                break;
             }
             gfxstream_egl = true;
             break;
@@ -842,6 +854,13 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         g += std::string("guest egl encoder   = ") +
              (gfxstream_egl ? "staged, the guest's GLES runs on the host's GLES"
                             : "not built, the guest stays on ANGLE over the host's Vulkan") + "\n";
+        if (gfxstream_egl) {
+            for (const char* f : {"/vendor/lib64/egl/libEGL_gfxstream.so",
+                                  "/vendor/lib64/egl/libGLESv2_gfxstream.so",
+                                  "/vendor/lib64/egl/libGLESv1_CM_gfxstream.so"}) {
+                g += std::string("  ") + f + (is_regular_file(R + f) ? "  present" : "  missing") + "\n";
+            }
+        }
         g += "ro.hardware.vulkan  = " + std::string(gpu_ready ? "gfxstream" : (vulkan_driver.empty() ? "(unset)" : vulkan_driver)) + "\n";
         g += "ro.hardware.gralloc = " + gralloc_driver + "\n";
         if (o.gpu && !gpu_ready) g += "gpu requested but not staged: the guest is told to use the software path\n";

@@ -1,0 +1,36 @@
+From: tawc
+Origin: own
+
+Give the guest's gfxstream EGL driver the only transport it has.
+
+HostConnection picks a transport from ro.boot.hardware.gltransport, and for
+GLES capsets a "virtio-gpu-*" value still means the qemu pipe unless the
+guest's EGL is ANGLE (getConnectionTypeFromProperty). That default is right
+for a device with a virtio-gpu node and a goldfish pipe; this guest has
+neither. Its one transport is the kumquat socket, spoken through the virtgpu
+address-space stream, which is what the Vulkan driver already uses
+(VIRTGPU_KUMQUAT=1, patch 03 of deps/mesa-patches).
+
+ro.boot.* properties cannot be set from a property file - init takes them
+from the kernel cmdline, which this guest never parses - so the driver has to
+reach the right transport without one. When the guest's EGL is "gfxstream"
+there is exactly one answer, so return it.
+
+--- a/guest/OpenglSystemCommon/HostConnection.cpp
++++ b/guest/OpenglSystemCommon/HostConnection.cpp
+@@ -77,6 +77,15 @@
+     std::string transport;
+ 
+ #if defined(__ANDROID__)
++    // tawc: the guest's EGL driver is gfxstream's own encoder, which reaches
++    // the host over the kumquat socket and nothing else. This container has
++    // no virtio-gpu node and no goldfish pipe, and ro.boot.* cannot be set
++    // from a property file, so the transport is decided here instead of by
++    // ro.boot.hardware.gltransport.
++    if (android::base::GetProperty("ro.hardware.egl", "") == "gfxstream") {
++        return HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE;
++    }
++
+     transport = android::base::GetProperty("ro.boot.hardware.gltransport", "");
+ #else
+     const char* transport_envvar = getenv("GFXSTREAM_TRANSPORT");

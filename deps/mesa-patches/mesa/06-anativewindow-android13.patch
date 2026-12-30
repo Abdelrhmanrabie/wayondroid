@@ -1,0 +1,57 @@
+From: tawc
+Origin: own
+
+Use the ANativeWindow struct methods instead of the API 34 helpers.
+
+ANativeWindow_setUsage/queueBuffer/dequeueBuffer/cancelBuffer only exist from
+Android 14 (they are libnativewindow exports introduced in API 34). This
+guest is Android 13, so linking against them would give the EGL driver a
+symbol it cannot resolve and the whole library would fail to load.
+
+The struct behind the handle has had dequeueBuffer/queueBuffer/cancelBuffer
+and the native_window_set_usage() inline since the original libui, and
+Mesa's android_stub system/window.h declares them, so use those. Same calls,
+one ABI that exists on the guest we ship to.
+
+The gfxstream GLES build is the only thing that compiles this file
+(scripts/gpu/build-gles-gfxstream-android.sh); Mesa's own Vulkan build does
+not, so this changes nothing for vulkan.gfxstream.so.
+
+--- a/src/gfxstream/guest/android/ANativeWindowAndroid.cpp
++++ b/src/gfxstream/guest/android/ANativeWindowAndroid.cpp
+@@ -92,7 +92,7 @@
+ void ANativeWindowHelperAndroid::setUsage(EGLNativeWindowType window, int usage) {
+ #if DETECT_OS_ANDROID
+     auto* anw = reinterpret_cast<ANativeWindow*>(window);
+-    ANativeWindow_setUsage(anw, usage);
++    native_window_set_usage(anw, usage);
+ #else
+     (void)window;
+     (void)usage;
+@@ -165,7 +165,7 @@
+ #if DETECT_OS_ANDROID
+     auto* anw = reinterpret_cast<ANativeWindow*>(window);
+     auto* anb = reinterpret_cast<ANativeWindowBuffer*>(buffer);
+-    return ANativeWindow_queueBuffer(anw, anb, fence);
++    return anw->queueBuffer(anw, anb, fence);
+ #else
+     (void)window;
+     (void)buffer;
+@@ -179,7 +179,7 @@
+ #if DETECT_OS_ANDROID
+     auto* anw = reinterpret_cast<ANativeWindow*>(window);
+     auto* anb = reinterpret_cast<ANativeWindowBuffer**>(buffer);
+-    return ANativeWindow_dequeueBuffer(anw, anb, fence);
++    return anw->dequeueBuffer(anw, anb, fence);
+ #else
+     (void)window;
+     (void)buffer;
+@@ -192,7 +192,7 @@
+ #if DETECT_OS_ANDROID
+     auto* anw = reinterpret_cast<ANativeWindow*>(window);
+     auto* anb = reinterpret_cast<ANativeWindowBuffer*>(buffer);
+-    return ANativeWindow_cancelBuffer(anw, anb, -1);
++    return anw->cancelBuffer(anw, anb, -1);
+ #else
+     (void)window;
+     (void)buffer;
