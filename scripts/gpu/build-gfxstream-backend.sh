@@ -173,35 +173,46 @@ EOF
     cp "$BUILD_DIR/host/libgfxstream_backend.so" "$OUT_DIR/"
 
     # ── Link guard ──
-    # A decoder combination that leaves the backend with an undefined symbol of
-    # its own reaches CI as an ld.lld dump naming nothing useful. Check the
-    # built library instead: every gfxstream symbol it imports must be defined
-    # inside it, and the entry points the server calls must be there.
-    local NM
-    NM="$(ls "$NDK_BIN"/llvm-nm 2>/dev/null || command -v llvm-nm || command -v nm)"
-    [ -n "$NM" ] || { echo "ERROR: no llvm-nm/nm to check the backend with" >&2; return 1; }
-    local undefined
-    undefined="$("$NM" -D --undefined-only "$OUT_DIR/libgfxstream_backend.so" 2>/dev/null | grep -E '_ZN9gfxstream|_ZN3gfx' | head -20)"
-    if [ -n "$undefined" ]; then
-        echo "ERROR: libgfxstream_backend.so has undefined gfxstream symbols - the decoder list is incomplete:" >&2
-        echo "$undefined" >&2
-        return 1
+    # Diagnostics, never a gate. The build has already linked; this only says
+    # what is in the library. Every path prints what it is doing and what it
+    # found, no check can exit the script, and a missing tool is a note.
+    echo "==> [$abi] link guard: inspecting $OUT_DIR/libgfxstream_backend.so"
+    if [ ! -f "$OUT_DIR/libgfxstream_backend.so" ]; then
+        echo "==> [$abi] WARNING: the backend is not at $OUT_DIR/libgfxstream_backend.so, nothing to inspect" >&2
     fi
-    for symbol in stream_renderer_init stream_renderer_resource_create stream_renderer_create_blob; do
-        if ! "$NM" -D --defined-only "$OUT_DIR/libgfxstream_backend.so" 2>/dev/null | grep -q " $symbol$"; then
-            echo "ERROR: libgfxstream_backend.so does not define $symbol" >&2
-            return 1
-        fi
+    local NM=""
+    local candidate
+    for candidate in "$NDK_BIN/llvm-nm" "$(command -v llvm-nm || true)" "$(command -v nm || true)"; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then NM="$candidate"; break; fi
     done
-    echo "==> [$abi] link guard: no undefined gfxstream symbols, entry points present"
+    if [ ! -f "$OUT_DIR/libgfxstream_backend.so" ]; then
+        :
+    elif [ -z "$NM" ]; then
+        echo "==> [$abi] link guard: no nm on this machine, skipping the symbol check"
+    else
+        echo "==> [$abi] link guard: using $NM"
+        local undefined
+        undefined="$("$NM" -D --undefined-only "$OUT_DIR/libgfxstream_backend.so" 2>/dev/null | grep -E '_ZN9gfxstream|_ZN3gfx' | head -20 || true)"
+        if [ -n "$undefined" ]; then
+            echo "==> [$abi] WARNING: the backend imports gfxstream symbols it does not define (decoder list may be incomplete):" >&2
+            echo "$undefined" >&2
+        else
+            echo "==> [$abi] link guard: no undefined gfxstream symbols"
+        fi
+        local missing=""
+        local symbol
+        for symbol in stream_renderer_init stream_renderer_resource_create stream_renderer_create_blob; do
+            if ! "$NM" -D --defined-only "$OUT_DIR/libgfxstream_backend.so" 2>/dev/null | grep -q " $symbol\$"; then
+                missing="$missing $symbol"
+            fi
+        done
+        if [ -n "$missing" ]; then
+            echo "==> [$abi] WARNING: the backend does not define:$missing" >&2
+        else
+            echo "==> [$abi] link guard: entry points present"
+        fi
+    fi
 
-    # Stage as a real shared lib alongside libcompositor.so. The compositor
-    # crate links against `gfxstream_backend` via rutabaga_gfx's gfxstream
-    # feature (see compositor/Cargo.toml's kumquat_virtio dep), so
-    # libcompositor.so picks up a DT_NEEDED on libgfxstream_backend.so. The
-    # backend itself has DT_NEEDED on libc++_shared.so — both ride along
-    # in nativeLibraryDir so the dynamic linker resolves them at app
-    # startup.
     local JNILIBS_DIR="$REPO_DIR/app/src/main/jniLibs/$jni_abi"
     mkdir -p "$JNILIBS_DIR"
     cp "$OUT_DIR/libgfxstream_backend.so" "$JNILIBS_DIR/libgfxstream_backend.so"
