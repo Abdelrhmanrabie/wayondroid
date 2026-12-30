@@ -512,6 +512,26 @@ bool extract_rootfs(const Layout& l, std::string* error) {
     return write_file_atomic(stamp_path, stamp) || fail(error, "could not write " + stamp_path);
 }
 
+// Libraries the guest's vendor namespace cannot see. Vendor code gets the
+// LLNDK, not the system's own libraries, and libEGL dlopens the driver inside
+// the sphal namespace: a driver that needs one of these loads there and
+// nowhere else. That is not a slower guest, it is a guest that never boots -
+// libEGL calls LOG_FATAL and takes SurfaceFlinger with it - so the driver is
+// refused here, before it is chosen, and ANGLE keeps the guest booting.
+std::string system_only_dependency(const std::string& path) {
+    static const char* const kSystemOnly[] = {
+        "libandroid.so", "libui.so", "libgui.so", "libbinder.so", "libutils.so",
+        "libstagefright.so", "libmedia.so", "libcamera_client.so", "libnetd_client.so",
+    };
+    const std::string data = read_file(path).value_or("");
+    // A soname lives in .dynstr, so a plain search over the file finds it, and a
+    // false positive only costs the fallback.
+    for (const char* name : kSystemOnly) {
+        if (data.find(name) != std::string::npos) return name;
+    }
+    return std::string();
+}
+
 bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     const std::string& R = l.rootfs;
 
@@ -795,10 +815,16 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // driver. ANGLE on the guest's Vulkan HAL stays as the fallback, because that
     // one has to go through the host's Vulkan and its compositor.
     bool gfxstream_egl = false;
+    std::string gfxstream_refused;
     if (o.gpu) {
         for (const char* candidate : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
             const std::string from = o.lib_dir + "/" + candidate;
             if (!is_regular_file(from)) continue;
+            if (const std::string bad = system_only_dependency(from); !bad.empty()) {
+                gfxstream_refused = candidate + std::string(" needs ") + bad +
+                                    ", which the vendor namespace cannot see";
+                continue;
+            }
             // EGL without a GLES encoder is a black screen with no log line, so
             // the EGL driver only counts when the GLES2 encoder is there too.
             // GLES1 is optional: the same encoder source built separately, and
@@ -853,7 +879,10 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         g += "ro.hardware.egl     = " + egl_driver + "\n";
         g += std::string("guest egl encoder   = ") +
              (gfxstream_egl ? "staged, the guest's GLES runs on the host's GLES"
-                            : "not built, the guest stays on ANGLE over the host's Vulkan") + "\n";
+                            : (gfxstream_refused.empty()
+                                   ? "not built, the guest stays on ANGLE over the host's Vulkan"
+                                   : "refused (" + gfxstream_refused +
+                                         "), the guest stays on ANGLE over the host's Vulkan")) + "\n";
         if (gfxstream_egl) {
             for (const char* f : {"/vendor/lib64/egl/libEGL_gfxstream.so",
                                   "/vendor/lib64/egl/libGLESv2_gfxstream.so",

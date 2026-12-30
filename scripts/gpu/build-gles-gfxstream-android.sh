@@ -216,7 +216,11 @@ done
 # -Wl,--no-undefined: a missing symbol is a build failure here, not a dlopen
 # failure on his phone. -static-libstdc++ because the guest has no libc++_shared.
 LINK_COMMON=(-shared -static-libstdc++ -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,-z,now)
-LIBS=(-llog -landroid -lnativewindow -lsync -ldl -lm)
+# No -landroid: it is a system library, and libEGL dlopens this driver in the
+# guest's sphal namespace, where vendor code may use the LLNDK and nothing
+# else. A DT_NEEDED on it is a driver that never loads and a guest that never
+# boots. AHardwareBuffer_* and ANativeWindow_* both come from libnativewindow.
+LIBS=(-llog -lnativewindow -lsync -ldl -lm)
 
 echo "==> linking libGLESv2_gfxstream.so"
 "$CXX" "${LINK_COMMON[@]}" -Wl,-soname,libGLESv2_gfxstream.so \
