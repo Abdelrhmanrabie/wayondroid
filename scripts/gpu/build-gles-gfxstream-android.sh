@@ -232,13 +232,14 @@ LINK_ENCODER=(-shared -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,-z,now)
 # boots. AHardwareBuffer_* and ANativeWindow_* both come from libnativewindow.
 LIBS=(-llog -lnativewindow -lsync -ldl -lm)
 
-# The two encoders are not linked against the EGL driver, they are loaded by it:
-# gl.cpp and gl2.cpp reach the host connection through getEGLThreadInfo() and
-# HostConnection, which live in libEGL_gfxstream.so. A DT_NEEDED the other way
-# round is a cycle the loader cannot satisfy, so those symbols stay undefined
-# here and the driver that dlopens them answers them - which is exactly how the
-# AOSP build splits libEGL_emulation from libGLESv1_CM_emulation. So these two
-# link without -Wl,--no-undefined; the EGL driver keeps it.
+# The driver and the two encoders point at each other: HostConnection builds a
+# GLEncoder/GL2Encoder, and those reach the connection back through
+# getEGLThreadInfo() and HostConnection::get(). One dlopen group resolves both
+# directions together, so the encoders leave those four symbols undefined and
+# the driver, which carries the DT_NEEDED on them, answers them. That is the
+# split the AOSP build has between libEGL_emulation and libGLESv1_CM_emulation.
+# The driver keeps -Wl,--no-undefined because everything it needs is in the
+# group; the encoders cannot, or the cycle stops the link.
 
 echo "==> linking libGLESv2_gfxstream.so"
 "$CXX" "${LINK_ENCODER[@]}" -Wl,-soname,libGLESv2_gfxstream.so \
@@ -254,10 +255,8 @@ echo "==> linking libEGL_gfxstream.so"
 "$CXX" "${LINK_COMMON[@]}" -Wl,-soname,libEGL_gfxstream.so \
     -o "$OUT_DIR/libEGL_gfxstream.so" \
     "${EGL[@]}" "${SUPPORT[@]}" "$FFI_A" \
+    -L"$OUT_DIR" -l:libGLESv2_gfxstream.so -l:libGLESv1_CM_gfxstream.so \
     "${LIBS[@]}" -Wl,-rpath,'$ORIGIN'
-# No -l: on the two encoders above: the driver does not call them, it dlopens
-# them, and a DT_NEEDED here would make the loader resolve them before the
-# driver that defines what they need exists.
 
 for lib in libEGL_gfxstream.so libGLESv2_gfxstream.so libGLESv1_CM_gfxstream.so; do
     "$STRIP" --strip-unneeded "$OUT_DIR/$lib"
