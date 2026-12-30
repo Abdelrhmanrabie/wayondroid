@@ -95,6 +95,7 @@ INC=(
     -I"$REPO_DIR/gpu/gles/shim"
     -I"$REPO_DIR/gpu/gles/gen"
     -I"$PB_SRC/src"
+    -I"$GFXSTREAM_DIR/guest/egl"
     -I"$GFXSTREAM_DIR/guest/GLESv2_enc"
     -I"$GFXSTREAM_DIR/guest/GLESv1_enc"
     -I"$GFXSTREAM_DIR/guest/OpenglCodecCommon"
@@ -179,7 +180,12 @@ PROTO+=("$obj")
 
 echo "==> compiling the GLES2 encoder"
 GLES2=()
-for f in "$GFXSTREAM_DIR"/guest/GLESv2_enc/*.cpp; do
+# guest/GLESv2/gl2.cpp is what libEGL's loadGLESClientAPI looks for by name: it
+# is the only file exporting init_emul_gles. It includes gl2_entry.cpp itself,
+# so that file is skipped here - keeping both would define every entry point
+# twice.
+for f in "$GFXSTREAM_DIR"/guest/GLESv2_enc/*.cpp "$GFXSTREAM_DIR"/guest/GLESv2/gl2.cpp; do
+    case "$(basename "$f")" in gl2_entry.cpp) continue ;; esac
     obj="$OUT_DIR/obj-gles2/$(basename "$f" .cpp).o"
     [ -f "$obj" ] || compile "$obj" "$f" -DLOG_TAG='"emuglGLESv2_enc"'
     GLES2+=("$obj")
@@ -187,7 +193,10 @@ done
 
 echo "==> compiling the GLES1 encoder"
 GLES1=()
-for f in "$GFXSTREAM_DIR"/guest/GLESv1_enc/*.cpp; do
+# Same as GLES2 below: guest/GLESv1/gl.cpp exports init_emul_gles and includes
+# gl_entry.cpp itself.
+for f in "$GFXSTREAM_DIR"/guest/GLESv1_enc/*.cpp "$GFXSTREAM_DIR"/guest/GLESv1/gl.cpp; do
+    case "$(basename "$f")" in gl_entry.cpp) continue ;; esac
     obj="$OUT_DIR/obj-gles1/$(basename "$f" .cpp).o"
     [ -f "$obj" ] || compile "$obj" "$f" -DLOG_TAG='"emuglGLESv1_enc"'
     GLES1+=("$obj")

@@ -839,13 +839,28 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
                 !copy_mode(from, R + "/vendor/lib64/egl/libEGL_gfxstream.so", 0644, error) ||
                 !copy_mode(gles2_from, R + "/vendor/lib64/egl/libGLESv2_gfxstream.so", 0644, error))
                 return false;
+            std::string gles1_from;
             for (const char* gles : {"libGLESv1_CM_gfxstream.so", "libGLESv1_CM_enc.so"}) {
                 const std::string g = o.lib_dir + "/" + gles;
                 if (!is_regular_file(g)) continue;
                 if (!copy_mode(g, R + "/vendor/lib64/egl/libGLESv1_CM_gfxstream.so", 0644, error))
                     return false;
+                gles1_from = g;
                 break;
             }
+            // The driver does not only link the encoders, it also asks for them
+            // by name at eglInitialize: libGLESv1_CM_emulation.so and
+            // libGLESv2_emulation.so, in the linker's paths and then in
+            // /system/lib64/egl. Without the gles1 one eglInitialize fails
+            // outright ("Failed to load gles1 iface"), which is a black screen
+            // and a SurfaceFlinger that never comes up. Same two files, the name
+            // it asks for, where it looks.
+            if (!mkdirs_or_fail(R + "/system/lib64/egl", error) ||
+                !copy_mode(gles2_from, R + "/system/lib64/egl/libGLESv2_emulation.so", 0644, error))
+                return false;
+            if (!gles1_from.empty() &&
+                !copy_mode(gles1_from, R + "/system/lib64/egl/libGLESv1_CM_emulation.so", 0644, error))
+                return false;
             gfxstream_egl = true;
             break;
         }
