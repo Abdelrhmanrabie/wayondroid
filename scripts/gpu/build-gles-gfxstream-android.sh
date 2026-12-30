@@ -225,19 +225,28 @@ done
 # -Wl,--no-undefined: a missing symbol is a build failure here, not a dlopen
 # failure on his phone. -static-libstdc++ because the guest has no libc++_shared.
 LINK_COMMON=(-shared -static-libstdc++ -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,-z,now)
+LINK_ENCODER=(-shared -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,-z,now)
 # No -landroid: it is a system library, and libEGL dlopens this driver in the
 # guest's sphal namespace, where vendor code may use the LLNDK and nothing
 # else. A DT_NEEDED on it is a driver that never loads and a guest that never
 # boots. AHardwareBuffer_* and ANativeWindow_* both come from libnativewindow.
 LIBS=(-llog -lnativewindow -lsync -ldl -lm)
 
+# The two encoders are not linked against the EGL driver, they are loaded by it:
+# gl.cpp and gl2.cpp reach the host connection through getEGLThreadInfo() and
+# HostConnection, which live in libEGL_gfxstream.so. A DT_NEEDED the other way
+# round is a cycle the loader cannot satisfy, so those symbols stay undefined
+# here and the driver that dlopens them answers them - which is exactly how the
+# AOSP build splits libEGL_emulation from libGLESv1_CM_emulation. So these two
+# link without -Wl,--no-undefined; the EGL driver keeps it.
+
 echo "==> linking libGLESv2_gfxstream.so"
-"$CXX" "${LINK_COMMON[@]}" -Wl,-soname,libGLESv2_gfxstream.so \
+"$CXX" "${LINK_ENCODER[@]}" -Wl,-soname,libGLESv2_gfxstream.so \
     -o "$OUT_DIR/libGLESv2_gfxstream.so" \
     "${GLES2[@]}" "${SUPPORT[@]}" "${PROTO[@]}" "${LIBS[@]}"
 
 echo "==> linking libGLESv1_CM_gfxstream.so"
-"$CXX" "${LINK_COMMON[@]}" -Wl,-soname,libGLESv1_CM_gfxstream.so \
+"$CXX" "${LINK_ENCODER[@]}" -Wl,-soname,libGLESv1_CM_gfxstream.so \
     -o "$OUT_DIR/libGLESv1_CM_gfxstream.so" \
     "${GLES1[@]}" "${SUPPORT[@]}" "${LIBS[@]}"
 
@@ -245,8 +254,10 @@ echo "==> linking libEGL_gfxstream.so"
 "$CXX" "${LINK_COMMON[@]}" -Wl,-soname,libEGL_gfxstream.so \
     -o "$OUT_DIR/libEGL_gfxstream.so" \
     "${EGL[@]}" "${SUPPORT[@]}" "$FFI_A" \
-    -L"$OUT_DIR" -l:libGLESv2_gfxstream.so -l:libGLESv1_CM_gfxstream.so \
     "${LIBS[@]}" -Wl,-rpath,'$ORIGIN'
+# No -l: on the two encoders above: the driver does not call them, it dlopens
+# them, and a DT_NEEDED here would make the loader resolve them before the
+# driver that defines what they need exists.
 
 for lib in libEGL_gfxstream.so libGLESv2_gfxstream.so libGLESv1_CM_gfxstream.so; do
     "$STRIP" --strip-unneeded "$OUT_DIR/$lib"
