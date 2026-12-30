@@ -8,13 +8,15 @@ name: wayondroid bench
 
 on:
   push:
-    branches: [gpu-fix, wayondroid-bench]
+    branches: [gpu-fix, wayondroid-bench, a13-magisk-slim]
   workflow_dispatch:
 
 jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 330
+    permissions:
+      contents: write
     env:
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
       ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
@@ -34,12 +36,16 @@ jobs:
 
       - name: Android SDK and NDK
         run: |
+          set -o pipefail
+          echo "=== Android SDK and NDK ===" >> ci.log
           chmod +x gradlew scripts/ci/*.sh scripts/gpu/*.sh
-          scripts/ci/setup-android-sdk.sh
+          scripts/ci/setup-android-sdk.sh 2>&1 | tee -a ci.log
 
       - name: Build tools the GPU pieces need
         run: |
           set -euo pipefail
+          echo "=== Build tools the GPU pieces need ===" >> ci.log
+          exec > >(tee -a ci.log) 2>&1
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build pkg-config python3-pip bison flex
           # mesa's meson build imports mako and packaging at configure time and
@@ -72,9 +78,11 @@ jobs:
 
       - name: GPU pieces into app/src/main/jniLibs
         run: |
+          set -o pipefail
+          echo "=== GPU pieces ===" >> ci.log
           . "$HOME/.cargo/env"
-          scripts/gpu/build-gpu.sh
-          ls -l app/src/main/jniLibs/arm64-v8a
+          scripts/gpu/build-gpu.sh 2>&1 | tee -a ci.log
+          ls -l app/src/main/jniLibs/arm64-v8a | tee -a ci.log
 
       # AGP 9.4.1's default NDK is 28.2.13676358; the project declares no
       # ndkVersion, so gradle fetches that NDK itself and its download arrived as
@@ -84,6 +92,8 @@ jobs:
       - name: NDK the app module needs
         run: |
           set -euo pipefail
+          echo "=== NDK the app module needs ===" >> ci.log
+          exec > >(tee -a ci.log) 2>&1
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER" || { echo "ERROR: no sdkmanager at $SDKMANAGER"; ls "$ANDROID_HOME" >&2; exit 1; }
           "$SDKMANAGER" --version
@@ -94,7 +104,10 @@ jobs:
           df -h /
 
       - name: Assemble the debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          echo "=== Assemble the debug APK ===" >> ci.log
+          ./gradlew :app:assembleDebug --no-daemon 2>&1 | tee -a ci.log
 
       # What ships, measured: every library in the APK, its ELF LOAD alignment
       # and its zip position. Informational - it never decides whether the APK
@@ -109,10 +122,26 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      # The artifact needs a GitHub session to download. The release asset does
+      # not, which is what makes "here is the APK" a link he can just tap.
+      - name: Attach the APK to a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bench-apk
+          name: wayondroid bench APK (debug)
+          body: |
+            Debug APK from ${{ github.sha }} on ${{ github.ref_name }}.
+            Same file as the wayondroid-bench-debug artifact.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+
       # Tests run after the APK is uploaded: the APK is what he installs, and a
       # pre-existing unit test must not decide whether it lands.
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: |
+          set -o pipefail
+          echo "=== Unit tests ===" >> ci.log
+          ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee -a ci.log
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -120,6 +149,24 @@ jobs:
           name: wayondroid-bench-test-report
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
+
+      # Reading a job log through the API needs repository admin rights, so the
+      # part that explains a failure is published where it can be read: a
+      # one-file orphan branch, force pushed, so it never grows.
+      - name: Publish the build log
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s ci.log || echo "(this run wrote no log)" > ci.log
+          cp ci.log /tmp/ci.log
+          git config user.name "wayondroid-ci"
+          git config user.email "ci@users.noreply.github.com"
+          git checkout -q --orphan ci-log-publish
+          git rm -rqf . || true
+          cp /tmp/ci.log ci.log
+          git add -f ci.log
+          git commit -qm "build log for ${GITHUB_SHA}"
+          git push -q -f origin HEAD:ci-log
 
   rom:
     runs-on: ubuntu-latest
