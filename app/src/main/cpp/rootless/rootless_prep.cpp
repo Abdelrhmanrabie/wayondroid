@@ -854,16 +854,26 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
             // outright ("Failed to load gles1 iface"), which is a black screen
             // and a SurfaceFlinger that never comes up.
             //
-            // The copy goes in /vendor/lib64, not next to the driver and not in
-            // /system/lib64/egl: the driver is loaded in the sphal namespace,
-            // which can reach /vendor/lib64 but not /system ("needed or dlopened
-            // by libEGL_gfxstream.so is not accessible for the namespace
-            // sphal"), and the bare name it asks for is looked up in that
-            // namespace's search path rather than in the driver's directory.
-            if (!copy_mode(gles2_from, R + "/vendor/lib64/libGLESv2_emulation.so", 0644, error))
+            // Where those names go is /vendor/lib64, not next to the driver and
+            // not /system/lib64/egl: the driver is loaded in the sphal namespace,
+            // which reaches /vendor/lib64 and not /system ("needed or dlopened by
+            // libEGL_gfxstream.so is not accessible for the namespace sphal"),
+            // and the bare name it asks for is looked up in that namespace's
+            // search path rather than in the driver's own directory.
+            //
+            // And they are links, not copies. The loader recognises a file it
+            // already has by its real path and hands back the library it loaded
+            // for the driver, so init_emul_gles comes from the copy inside the
+            // driver's own group, which can reach getEGLThreadInfo(). A second
+            // copy is a second library that has to resolve those symbols by
+            // itself, and that is where it stops ("cannot locate symbol
+            // getEGLThreadInfo").
+            if (!symlink_over("/vendor/lib64/egl/libGLESv2_gfxstream.so",
+                              R + "/vendor/lib64/libGLESv2_emulation.so", error))
                 return false;
             if (!gles1_from.empty() &&
-                !copy_mode(gles1_from, R + "/vendor/lib64/libGLESv1_CM_emulation.so", 0644, error))
+                !symlink_over("/vendor/lib64/egl/libGLESv1_CM_gfxstream.so",
+                              R + "/vendor/lib64/libGLESv1_CM_emulation.so", error))
                 return false;
             gfxstream_egl = true;
             break;
