@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 330
     permissions:
       contents: write
+      actions: write
     env:
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
       ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
@@ -28,6 +29,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      # Asked for before every build: the artifacts of the runs before this one
+      # go first, so nothing piles up. Filtered by run id on purpose - the rom
+      # jobs of *this* run are uploading at the same time and must survive.
+      - name: Clear the earlier runs' artifacts
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          api="${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts"
+          auth="Authorization: Bearer ${{ github.token }}"
+          accept="Accept: application/vnd.github+json"
+          total=0
+          for round in $(seq 1 40); do
+            ids=$(curl -sS -H "$auth" -H "$accept" "$api?per_page=100&page=1" \
+              | jq -r --argjson keep "${{ github.run_id }}" \
+                  '.artifacts[] | select(.workflow_run.id != $keep) | .id')
+            if [ -z "$ids" ]; then break; fi
+            for id in $ids; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+                -H "$auth" -H "$accept" "$api/$id")
+              echo "artifact $id -> $code"
+              total=$((total + 1))
+            done
+          done
+          echo "cleared $total artifact(s) left by earlier runs"
 
       - uses: actions/setup-java@v4
         with:
