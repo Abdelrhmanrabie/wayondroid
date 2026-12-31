@@ -183,55 +183,17 @@ say "mounts=$(grep -E ' (/|/data|/sbin|/system|/dev) ' /proc/mounts 2>&1 | tr '\
 
 case "$stage" in
   post-fs-data)
-    run "$RAM/magisk" -c
-    run "$RAM/magisk" --path
-    run /system/bin/toybox unshare -m /system/bin/true
-    mkdir -p /data/adb/mountprobe 2>/dev/null
-    run /system/bin/toybox mount -t tmpfs none /data/adb/mountprobe
-    run /system/bin/toybox umount /data/adb/mountprobe
-    # magiskd's first act is to make every mount private (xmount NULL "/"
-    # MS_REC|MS_PRIVATE) and then put its tmpfs where --path points.
-    #
-    # The first build asked this with toybox and got rc=1 - but toybox mount
-    # answers "bad /etc/fstab: No such file or directory" for --make-rprivate,
-    # so that rc said nothing about the kernel. Busybox does issue the real
-    # mount(2) with MS_REC|MS_PRIVATE, so the question is asked with busybox
-    # here, and the toybox call is kept only to show the difference.
-    run /system/bin/sh -c "$M/busybox --list 2>&1 | grep -E '^(unshare|mount)$'"
-    run /system/bin/sh -c "/system/bin/toybox unshare -m $M/busybox sh -c '$M/busybox mount --make-rprivate / ; echo rprivate-rc=$? ; $M/busybox mount -t tmpfs none /debug_ramdisk ; echo tmpfs-rc=$? ; $M/busybox mount -t tmpfs none /sbin ; echo sbin-rc=$?'"
-    run /system/bin/sh -c "$M/busybox unshare -m $M/busybox mount --make-rprivate / ; echo busybox-unshare-rprivate-rc=$?"
-    run /system/bin/sh -c "$M/busybox mount --make-rslave / ; echo rslave-rc=$?"
-    run /system/bin/sh -c "$M/busybox mount -o remount,private / ; echo remount-private-rc=$?"
-    run /system/bin/sh -c "grep -E '^(Cap|Seccomp|NoNewPrivs|Uid|Gid)' /proc/self/status"
-    run /system/bin/sh -c "cat /sys/fs/selinux/enforce 2>&1 ; ls -l /sys/fs/selinux/policy 2>&1"
-    run /system/bin/toybox mount --make-rprivate /
-    run /system/bin/toybox mount -t tmpfs none /debug_ramdisk
-    run /system/bin/toybox umount /debug_ramdisk
-    run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
-    run /system/bin/ls -la /debug_ramdisk
+    # The essential path only. Everything that is a question rather than a
+    # step lives in rom/magisk-probe.sh, which boot.sh fetches at
+    # boot-complete - so a change to the diagnostics costs him no ROM
+    # download, which is the difference between 633 MB and a few KB.
     run /system/bin/sh "$M/install.sh"
     run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
     run "$RAM/magisk" --post-fs-data
-    run "$RAM/magisk" --path
-    run "$RAM/magisk" -V
-    # The trigger callbacks above reach a running daemon; --daemon is the entry
-    # point the binary's own help names for starting one. Bounded, because a
-    # daemon that does not fork would otherwise hold post-fs-data open.
     run /system/bin/timeout 8 "$RAM/magisk" --daemon
-    run "$RAM/magisk" --path
     run "$RAM/magisk" -V
-    # MAGISK_DEBUG makes the daemon keep its own logging instead of handing it
-    # to kmsg and dying quietly, which is what it did in the last build.
-    run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 6 $RAM/magisk --daemon >/data/local/tmp/magiskd.log 2>&1 ; echo daemon-rc=$?"
-    run /system/bin/sh -c "cat /data/local/tmp/magiskd.log 2>/dev/null | tail -40"
-    run /system/bin/sh -c "logcat -d -s magisk magiskd -t 80 2>&1 | tail -40"
-    run /system/bin/sh -c "dmesg 2>/dev/null | tail -20"
-    # What the daemon left behind, and its own log if it wrote one
-    run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
-    run /system/bin/ls -la /debug_ramdisk
-    run /system/bin/ls -la /debug_ramdisk/.magisk
-    run /system/bin/sh -c "tail -30 /data/adb/magisk.log 2>/dev/null"
-    run /system/bin/sh -c "ls -la /data/adb /data/adb/magisk 2>&1"
+    run /system/bin/sh -c "ls -la /debug_ramdisk/.magisk 2>&1"
+    run /system/bin/sh -c "tail -20 /data/adb/magisk.log 2>/dev/null"
     ;;
   service)
     run "$RAM/magisk" --service
@@ -239,6 +201,22 @@ case "$stage" in
     ;;
   boot-complete)
     run "$RAM/magisk" --boot-complete
+    run "$RAM/magisk" -V
+    # The network is up by now, which is why the diagnostics are fetched here
+    # rather than baked into the image. toybox's wget is tried first because
+    # it carries TLS; busybox is the fallback. A failed fetch costs nothing.
+    PROBE_URL=https://raw.githubusercontent.com/Abdelrhmanrabie/wayondroid/wayondroid-bench/rom/magisk-probe.sh
+    rm -f /data/adb/probe.sh
+    run /system/bin/sh -c "/system/bin/toybox wget -q -T 15 -O /data/adb/probe.sh $PROBE_URL ; echo toybox-wget-rc=$?"
+    if [ ! -s /data/adb/probe.sh ]; then
+        run /system/bin/sh -c "$M/busybox wget -q -O /data/adb/probe.sh $PROBE_URL ; echo busybox-wget-rc=$?"
+    fi
+    if [ -s /data/adb/probe.sh ]; then
+        say "probe: $(wc -c < /data/adb/probe.sh) bytes fetched"
+        . /data/adb/probe.sh
+    else
+        say "probe: not fetched, the online checks are skipped this boot"
+    fi
     run /system/bin/sh "$M/install-app.sh"
     ;;
   zygote-restart)
