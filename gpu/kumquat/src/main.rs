@@ -31,7 +31,12 @@ extern "C" {
     // libgfxstream_backend (gfxstream patch 02): the frame a color buffer holds
     // right now, read back into an AHB kept for that resource. The AHB comes
     // with a reference the caller releases.
-    fn tawc_gfxstream_frame_ahb(handle: u32, width: u32, height: u32) -> *mut libc::c_void;
+    fn tawc_gfxstream_frame_ahb(
+        handle: u32,
+        width: u32,
+        height: u32,
+        fresh: *mut u32,
+    ) -> *mut libc::c_void;
 }
 
 fn nativewindow(name: &CStr) -> *mut libc::c_void {
@@ -69,18 +74,28 @@ fn ahb_export(ahb: i64) -> Result<i32, ()> {
 /// Answers one app connection on the AHB socket until it closes
 fn serve_ahb(fd: c_int, send: SendHandle, release: Release) {
     loop {
-        // One request: the color buffer's id and the frame's size, three
-        // little-endian words
-        let mut req = [0u8; 12];
-        let n = unsafe { libc::recv(fd, req.as_mut_ptr().cast(), 12, 0) };
-        if n != 12 {
+        // One request, four little-endian words: the color buffer's id, the
+        // frame's size, and whether the caller already holds this resource's
+        // AHB. Status 0 means "refilled in place, use the one you have", 2
+        // means "here is the handle", 1 means "not a color buffer".
+        let mut req = [0u8; 16];
+        let n = unsafe { libc::recv(fd, req.as_mut_ptr().cast(), 16, 0) };
+        if n != 16 {
             break;
         }
         let word = |i: usize| u32::from_le_bytes([req[i], req[i + 1], req[i + 2], req[i + 3]]);
-        let ahb = unsafe { tawc_gfxstream_frame_ahb(word(0), word(4), word(8)) };
-        let status: u32 = if ahb.is_null() { 1 } else { 0 };
+        let have = word(12);
+        let mut fresh: u32 = 0;
+        let ahb = unsafe { tawc_gfxstream_frame_ahb(word(0), word(4), word(8), &mut fresh) };
+        let status: u32 = if ahb.is_null() {
+            1
+        } else if have == 0 || fresh != 0 {
+            2
+        } else {
+            0
+        };
         let sent = unsafe { libc::send(fd, status.to_le_bytes().as_ptr().cast(), 4, libc::MSG_NOSIGNAL) } == 4
-            && (ahb.is_null() || unsafe { send(ahb, fd) } == 0);
+            && (status != 2 || unsafe { send(ahb, fd) } == 0);
         if !ahb.is_null() {
             unsafe { release(ahb) };
         }

@@ -174,17 +174,26 @@ bool GpuPresenter::present(uint32_t resource, uint32_t width, uint32_t height, u
 AHardwareBuffer* GpuPresenter::buffer(uint32_t resource, uint32_t width, uint32_t height) {
     // Asked for on every frame, not once per resource: the GPU server reads the
     // color buffer back into the same AHB each time, and a cached AHB that is
-    // never refilled would show the frame that buffer held first.
+    // never refilled would show the frame that buffer held first. Holding the
+    // handle already, the answer is a status word and no file descriptor.
+    AHardwareBuffer* cached = nullptr;
+    for (const auto& b : buffers_) {
+        if (b.first == resource) {
+            cached = b.second;
+            break;
+        }
+    }
     if (!connect()) return nullptr;
-    const uint32_t req[3] = {resource, width, height};
+    const uint32_t req[4] = {resource, width, height, cached ? 1u : 0u};
     uint32_t status = 1;
-    AHardwareBuffer* ahb = nullptr;
     if (send(sock_, req, sizeof req, MSG_NOSIGNAL) != (ssize_t)sizeof req ||
         recv(sock_, &status, 4, 0) != 4) {
         disconnect();
         return nullptr;
     }
-    if (status != 0) return nullptr; // not a ColorBuffer (yet)
+    if (status == 0) return cached;   // refilled in place
+    if (status != 2) return nullptr;  // not a ColorBuffer (yet)
+    AHardwareBuffer* ahb = nullptr;
     if (AHardwareBuffer_recvHandleFromUnixSocket(sock_, &ahb) != 0 || !ahb) {
         disconnect();
         return nullptr;

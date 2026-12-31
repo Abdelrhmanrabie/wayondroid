@@ -187,6 +187,13 @@ GPU. Built by `scripts/gpu/build-gpu.sh` (staged in jniLibs).
   screenshots) into one AHB per resource, refilled on every request, and
   hands that AHB to the app. The app asks on every frame; a cached AHB
   that is never refilled shows the first frame that buffer held.
+  The request is four words (resource, width, height, "I already hold
+  this one") and the answer is a status word: 0 refilled in place, 2 the
+  handle follows, 1 not a color buffer. The app only receives a file
+  descriptor the first time it sees a resource, or when the server had to
+  give it a new AHB. The readback goes straight into the locked AHB
+  whenever its row stride is the color buffer's own pitch, so the normal
+  frame is one `glReadPixels` and no copy.
 - **Composition shaders.** The emulation shaders are compiled by the
   host's GL, and with EglOnEgl that is a GLES context, where
   `#version 330 core` does not compile ("Language version '330' unknown,

@@ -24,9 +24,18 @@ readColorBufferContents() binds the GL context itself (RecursiveScopedContextBin
 inside ColorBufferGl::readPixels), so it is safe off the render thread; it is the
 same call the emulator uses for screenshots.
 
-AHardwareBuffer_lockPlanes is the only way to learn the buffer's real row
-stride and it is API 29, while this library is built for API 28, so it is
-resolved with dlsym and AHardwareBuffer_lock is the fallback.
+Two details that keep it cheap:
+
+- the readback lands straight in the locked AHB whenever the buffer's row
+  stride is the color buffer's own pitch, which is the normal case; the
+  intermediate buffer and its memcpy only exist when the allocator padded
+  the rows;
+- *fresh tells the caller whether this resource got a new AHB, so the app
+  only has to receive a handle when it does not already hold that one.
+
+AHardwareBuffer_lockPlanes is the only way to learn the real row stride and it
+is API 29, while this library is built for API 28, so it is resolved with
+dlsym and AHardwareBuffer_lock is the fallback.
 
 --- a/host/frame_buffer.cpp
 +++ b/host/frame_buffer.cpp
@@ -45,7 +54,7 @@ resolved with dlsym and AHardwareBuffer_lock is the fallback.
  #include <stdio.h>
  #include <string.h>
  #include <time.h>
-@@ -5666,3 +5674,154 @@
+@@ -5666,3 +5674,170 @@
  
  }  // namespace host
  }  // namespace gfxstream
@@ -106,7 +115,7 @@ resolved with dlsym and AHardwareBuffer_lock is the fallback.
 +}  // namespace
 +
 +extern "C" AHardwareBuffer* tawc_gfxstream_frame_ahb(uint32_t handle, uint32_t width,
-+                                                     uint32_t height) {
++                                                     uint32_t height, uint32_t* fresh) {
 +    auto* fb = gfxstream::host::FrameBuffer::getFB();
 +    if (!fb) {
 +        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): FrameBuffer not initialized", handle);
@@ -115,6 +124,9 @@ resolved with dlsym and AHardwareBuffer_lock is the fallback.
 +    if (!width || !height) {
 +        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): no size", handle);
 +        return nullptr;
++    }
++    if (fresh) {
++        *fresh = 0;
 +    }
 +
 +    // The readback's size first: the color buffer's own format decides it, and
@@ -160,12 +172,10 @@ resolved with dlsym and AHardwareBuffer_lock is the fallback.
 +        frame.height = height;
 +        it = gTawcFrames.emplace(handle, frame).first;
 +        gTawcFrameOrder.push_back(handle);
-+    }
-+
-+    std::vector<uint8_t> pixels(bytes);
-+    if (!fb->readColorBufferContents(handle, &bytes, pixels.data())) {
-+        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): readback failed", handle);
-+        return nullptr;
++        if (fresh) {
++            // The app's copy of this resource's handle is now stale
++            *fresh = 1;
++        }
 +    }
 +
 +    // lockPlanes (API 29) is the only way to learn the buffer's real row
@@ -189,10 +199,25 @@ resolved with dlsym and AHardwareBuffer_lock is the fallback.
 +    }
 +    const size_t srcRow = bytes / height;
 +    const size_t dstRow = (size_t)planes.planes[0].rowStride;
-+    const size_t copyRow = srcRow < dstRow ? srcRow : dstRow;
 +    uint8_t* dst = (uint8_t*)planes.planes[0].data;
-+    for (uint32_t y = 0; y < height; ++y) {
-+        memcpy(dst + (size_t)y * dstRow, pixels.data() + (size_t)y * srcRow, copyRow);
++    if (srcRow == dstRow) {
++        // The common case: the readback lands straight in the AHB, no copy
++        if (!fb->readColorBufferContents(handle, &bytes, dst)) {
++            AHardwareBuffer_unlock(it->second.ahb, nullptr);
++            GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): readback failed", handle);
++            return nullptr;
++        }
++    } else {
++        std::vector<uint8_t> pixels(bytes);
++        if (!fb->readColorBufferContents(handle, &bytes, pixels.data())) {
++            AHardwareBuffer_unlock(it->second.ahb, nullptr);
++            GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): readback failed", handle);
++            return nullptr;
++        }
++        const size_t copyRow = srcRow < dstRow ? srcRow : dstRow;
++        for (uint32_t y = 0; y < height; ++y) {
++            memcpy(dst + (size_t)y * dstRow, pixels.data() + (size_t)y * srcRow, copyRow);
++        }
 +    }
 +    AHardwareBuffer_unlock(it->second.ahb, nullptr);
 +
