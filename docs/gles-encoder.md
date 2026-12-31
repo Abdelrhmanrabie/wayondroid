@@ -111,3 +111,34 @@ cargo-built `libvirtgpu_kumquat_ffi.a`.
 Not verified: nothing here has run on the phone. The first run that matters is
 the one where the guest's `gpu.txt` says the encoder is staged and the log
 shows the guest's first GLES call reaching the host.
+
+## The ring blob: a patch that applied and never reached the phone
+
+The first GLES run on the phone ended at the host connection:
+
+```
+kumquat: gfxstream error: [virtio_gpu_ring_blob.cpp(64)] Failed to allocate
+         ring blob shared memory: err -22 (Invalid argument), size 0
+```
+
+`VirtioGpuAddressSpaceStream` takes the ring and buffer sizes from the capset's
+caps and builds the blob as `ALIGN_POT(ringSize + bufferSize, blobAlignment)`.
+On this guest the capset is `gfxstream-gles`, reached over the kumquat
+transport, and that transport has no capset-struct query - the guest's own
+wrapper logs `DRM_IOCTL_VIRTGPU_KUMQUAT_GET_CAPS failed` and then reads sizes
+out of a struct that was never filled. Both stay zero, the blob is zero bytes,
+and the host refuses it. The guest's only visible symptom is
+`Failed to create virtgpu AddressSpaceStream`, three layers up.
+
+`deps/mesa-patches/mesa/07` now substitutes the host's own numbers for this
+capset (`host/virtio_gpu_frontend.cpp`, `fillCaps`, `VIRTGPU_CAPSET_GFXSTREAM_GLES`:
+12288 and 1048576), so the ring the guest lays out is the ring the host expects.
+
+The reason that patch did nothing on its first run is worth remembering:
+`build-gles-gfxstream-android.sh` compiles each file with
+`[ -f "$obj" ] || compile`, so an object built before the patch is linked
+again, and `dep_apply_patches` rewriting the source in place changes nothing.
+The build is now stamped (`.obj-stamp`, a hash of `deps/deps.list`, both patch
+sets and the script) and wipes its objects when that hash moves; the CI cache
+key carries the patch sets for the same reason. Any patch added to a set the
+GLES driver compiles from needs nothing else.

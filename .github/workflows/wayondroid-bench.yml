@@ -100,7 +100,9 @@ jobs:
             build
             ~/.cargo
             ~/.cache
-          key: gpu-${{ hashFiles('deps/deps.list', 'scripts/gpu/*.sh', 'gpu/kumquat/Cargo.lock') }}
+          # The patch sets are part of the key on purpose: a patch changes the
+          # sources, and build/ carries the objects built from them.
+          key: gpu-${{ hashFiles('deps/deps.list', 'scripts/gpu/*.sh', 'gpu/kumquat/Cargo.lock', 'deps/mesa-patches/mesa/*.patch', 'deps/gfxstream-patches/gfxstream/*.patch', 'deps/rutabaga-patches/rutabaga_gfx/*.patch') }}
 
       - name: GPU pieces into app/src/main/jniLibs
         run: |

@@ -1,36 +1,49 @@
 From: tawc
 Origin: own
 
-Give the address-space stream a ring size when the capset reports none.
+Give the address-space stream the ring sizes the kumquat transport never answers.
 
-VirtioGpuAddressSpaceStream asks the host for the capset's ring and buffer
-sizes and builds the blob from them. With the guest's EGL on gfxstream the
-capset is gfxstream-gles, and that answer comes back with the sizes at zero, so
-the blob it creates is zero bytes and the host refuses it:
+VirtioGpuAddressSpaceStream builds its blob from the capset's ring and buffer
+sizes, and on this guest the capset is gfxstream-gles, asked for over the
+kumquat transport. That transport has no capset-struct query: the guest's own
+wrapper says so on every attempt, and then reads the sizes out of a caps struct
+that was never filled:
+
+  E gfxstream-guest: DRM_IOCTL_VIRTGPU_KUMQUAT_GET_CAPS failed with No such file or directory
+  E gfxstream-guest: DRM_VIRTGPU_KUMQUAT_RESOURCE_CREATE_BLOB failed with No such file or directory
+
+So ringSize and bufferSize stay zero, blobCreate.size is
+ALIGN_POT(0 + 0, 4096) = 0, and the host refuses it - the guest's only visible
+symptom is three layers up:
 
   kumquat: Failed to allocate ring blob shared memory:
            err -22 (Invalid argument), size 0
 
-The guest only ever says "Failed to create virtgpu AddressSpaceStream", three
-layers above the number that explains it. The ring contract does not change
-with the capset, so fall back to the sizes the Vulkan capset reports.
+The numbers below are the host's own answer for this capset, from gfxstream's
+fillCaps (host/virtio_gpu_frontend.cpp: VIRTGPU_CAPSET_GFXSTREAM_GLES sets
+ringSize 12288 and bufferSize 1048576, blobAlignment mPageSize). Using exactly
+those keeps the guest's ring layout and the host's identical; the values only
+have to be non-zero, but they should not be invented either.
 
 --- a/src/gfxstream/guest/GoldfishAddressSpace/VirtioGpuAddressSpaceStream.cpp
 +++ b/src/gfxstream/guest/GoldfishAddressSpace/VirtioGpuAddressSpaceStream.cpp
-@@ -36,6 +36,17 @@
+@@ -36,6 +36,20 @@
      }
  
      blobAlignment = std::max(blobAlignment, (uint32_t)guest_page_size);
 +
-+    // tawc: a host can answer the caps query for a capset it serves and still
-+    // leave the sizes at zero, and then blobCreate.size below is
-+    // ALIGN_POT(0 + 0, 4096) = 0. The host refuses a zero-size blob ("Failed to
-+    // allocate ring blob shared memory: err -22 (Invalid argument), size 0")
-+    // and the guest reports only "Failed to create virtgpu AddressSpaceStream".
-+    // The ring contract is the same for every capset, so fall back to the sizes
-+    // the Vulkan capset reports rather than asking for nothing.
-+    if (ringSize == 0) ringSize = 64 * 1024;
-+    if (bufferSize == 0) bufferSize = 2 * 1024 * 1024;
++    // tawc: the kumquat transport cannot answer the capset-struct query, so a
++    // host that serves this capset can still leave every size at zero, and then
++    // blobCreate.size below is ALIGN_POT(0 + 0, 4096) = 0. The host refuses a
++    // zero-size blob ("Failed to allocate ring blob shared memory: err -22
++    // (Invalid argument), size 0") and the guest reports only "Failed to create
++    // virtgpu AddressSpaceStream".
++    //
++    // These are the host's own numbers for VIRTGPU_CAPSET_GFXSTREAM_GLES, from
++    // gfxstream's fillCaps, so the ring the guest lays out is the ring the host
++    // expects.
++    if (ringSize == 0) ringSize = 12288;
++    if (bufferSize == 0) bufferSize = 1048576;
 +
      return true;
  }

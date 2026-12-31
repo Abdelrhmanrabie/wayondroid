@@ -66,6 +66,30 @@ else
     GFXSTREAM_DIR="$(dep_dir gfxstream)"
     dep_apply_patches gfxstream "$REPO_DIR/deps/gfxstream-patches/gfxstream"
 fi
+# ── object cache ──
+# Every object below is reused when it exists, which is what keeps a rerun
+# cheap - and what silently defeats a patch: dep_apply_patches rewrites the
+# sources in place, `[ -f "$obj" ] || compile` then links the previous build's
+# code, and the change is invisible except on the phone. That is exactly what
+# happened to the ring-size fallback in deps/mesa-patches/mesa/07: the patch
+# applied, the object was the old one, and the guest kept asking the host for a
+# zero-byte ring blob. The stamp below makes any change to the pins, to either
+# patch set, or to this script rebuild everything.
+STAMP="$OUT_DIR/.obj-stamp"
+STAMP_HASH="$(
+    { cat "$REPO_DIR/deps/deps.list"
+      cat "$REPO_DIR"/deps/mesa-patches/mesa/*.patch
+      cat "$REPO_DIR"/deps/gfxstream-patches/gfxstream/*.patch
+      cat "$0"
+    } | sha1sum | cut -c1-16
+)"
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" != "$STAMP_HASH" ]; then
+    echo "==> pins, patches or this script changed since the last GLES build; rebuilding every object"
+    rm -rf "$OUT_DIR"/obj-egl "$OUT_DIR"/obj-gles2 "$OUT_DIR"/obj-gles1 "$OUT_DIR"/obj-proto
+fi
+mkdir -p "$OUT_DIR"/{obj-egl,obj-gles2,obj-gles1,obj-proto,log}
+printf '%s\n' "$STAMP_HASH" > "$STAMP"
+
 MESA_GUEST="$MESA_DIR/src/gfxstream/guest"
 [ -d "$MESA_GUEST/platform/kumquat" ] || { echo "ERROR: $MESA_GUEST/platform/kumquat missing" >&2; exit 1; }
 [ -d "$GFXSTREAM_DIR/guest/GLESv2_enc" ] || { echo "ERROR: $GFXSTREAM_DIR/guest/GLESv2_enc missing" >&2; exit 1; }
