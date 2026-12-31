@@ -21,6 +21,9 @@
 // GL_DeleteBuffers in surfaceflinger's GrGLBuffer::Make: ANGLE dereferences a
 // null vertex array when Skia creates and then deletes a GL buffer. Until that
 // library is fixed, the Vulkan path cannot composite, and zero-copy needs it.
-// So the GLES encoder is the default again: slower by one readback a frame, and
-// the only path that boots.
-constexpr bool kStageGlesEncoder = true;
+// He decided to keep going on this path rather than fall back, so the answer to
+// that crash is not to retreat from it: SurfaceFlinger's RenderEngine is told
+// to compose in Vulkan (rootless_prep.cpp), which never enters ANGLE, and whose
+// buffers are the ones the app can be handed without a copy. The GLES encoder
+// stays one constant away for a build that has to boot no matter what.
+constexpr bool kStageGlesEncoder = false;
