@@ -54,7 +54,7 @@ dlsym and AHardwareBuffer_lock is the fallback.
  #include <stdio.h>
  #include <string.h>
  #include <time.h>
-@@ -5666,3 +5674,170 @@
+@@ -5666,3 +5674,199 @@
  
  }  // namespace host
  }  // namespace gfxstream
@@ -223,5 +223,34 @@ dlsym and AHardwareBuffer_lock is the fallback.
 +
 +    AHardwareBuffer_acquire(it->second.ahb);
 +    return it->second.ahb;
++}
++
++// tawc-fork: the same color buffer, as the AHB it already lives in.
++//
++// This is the zero-copy half. It answers only for a renderer that keeps color
++// buffers in memory the guest and the host both see - the Vulkan path, where
++// exportColorBuffer hands back the AHB behind the image. With the GLES
++// renderer the pixels are in a host GL texture and this returns null, which is
++// why the readback above still exists: the caller asks here first and only
++// copies when this cannot answer.
++//
++// The returned AHB has its refcount bumped, because exportColorBuffer does not
++// do that itself; the caller releases it.
++extern "C" AHardwareBuffer* tawc_gfxstream_lookup_ahb(uint32_t handle) {
++    auto* fb = gfxstream::host::FrameBuffer::getFB();
++    if (!fb) {
++        return nullptr;
++    }
++    auto info = fb->exportColorBuffer(static_cast<gfxstream::host::HandleType>(handle));
++    if (!info) {
++        return nullptr;
++    }
++    AHardwareBuffer* ahb = reinterpret_cast<AHardwareBuffer*>(
++        static_cast<intptr_t>(info->descriptorInfo.handle));
++    if (!ahb) {
++        return nullptr;
++    }
++    AHardwareBuffer_acquire(ahb);
++    return ahb;
 +}
 +#endif  // __ANDROID__

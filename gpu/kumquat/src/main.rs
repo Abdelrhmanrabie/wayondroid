@@ -28,9 +28,13 @@ type SendHandle = unsafe extern "C" fn(*const libc::c_void, c_int) -> c_int;
 type Release = unsafe extern "C" fn(*mut libc::c_void);
 
 extern "C" {
-    // libgfxstream_backend (gfxstream patch 02): the frame a color buffer holds
-    // right now, read back into an AHB kept for that resource. The AHB comes
-    // with a reference the caller releases.
+    // libgfxstream_backend (gfxstream patch 02): the AHB this color buffer
+    // already lives in, when the renderer keeps it in memory both sides see -
+    // the Vulkan path. Null on the GLES renderer, whose pixels are in a host
+    // GL texture. The AHB comes with a reference the caller releases.
+    fn tawc_gfxstream_lookup_ahb(handle: u32) -> *mut libc::c_void;
+    // The same buffer read back into an AHB kept for that resource, for the
+    // renderer that cannot hand its own out.
     fn tawc_gfxstream_frame_ahb(
         handle: u32,
         width: u32,
@@ -85,8 +89,19 @@ fn serve_ahb(fd: c_int, send: SendHandle, release: Release) {
         }
         let word = |i: usize| u32::from_le_bytes([req[i], req[i + 1], req[i + 2], req[i + 3]]);
         let have = word(12);
+        let handle = word(0);
+        // Zero-copy first. When the renderer keeps this color buffer in an AHB
+        // the host can see - the Vulkan path - that AHB is the frame, it does
+        // not change, and the app receives its handle once and keeps showing
+        // it. The GLES renderer answers null here, and only then is the frame
+        // copied out into an AHB of our own.
+        let direct = unsafe { tawc_gfxstream_lookup_ahb(handle) };
         let mut fresh: u32 = 0;
-        let ahb = unsafe { tawc_gfxstream_frame_ahb(word(0), word(4), word(8), &mut fresh) };
+        let ahb = if direct.is_null() {
+            unsafe { tawc_gfxstream_frame_ahb(handle, word(4), word(8), &mut fresh) }
+        } else {
+            direct
+        };
         let status: u32 = if ahb.is_null() {
             1
         } else if have == 0 || fresh != 0 {
@@ -195,7 +210,11 @@ fn main() {
     // EGL/GLES (gfxstream calls it EglOnEgl); "gfxstream-vulkan" goes through
     // the host's Vulkan and its compositor. The GLES path is mature on every
     // driver, so it is the default; VINE_GPU_CAPS brings the other one back.
-    let capset = std::env::var("VINE_GPU_CAPS").unwrap_or_else(|_| "gfxstream-gles:gfxstream-vulkan".into());
+    // Vulkan first now: it is the only renderer whose color buffers are AHBs
+    // the app can show without a copy, and the crash that made us move to GLES
+    // (Android's global Vulkan commands, gfxstream patch 04) is fixed in this
+    // build. Both are served, so the guest still has GLES to fall back on.
+    let capset = std::env::var("VINE_GPU_CAPS").unwrap_or_else(|_| "gfxstream-vulkan:gfxstream-gles".into());
     // gfxstream's host only takes the EGL path when this is set, even with the
     // GLES decoder compiled in.
     if std::env::var_os("ANDROID_EGL_ON_EGL").is_none() {
