@@ -119,6 +119,13 @@ BOOT_SH = """\
 # engine make a mount namespace (unshare -m), and can it mount a tmpfs. Magisk
 # needs both, and the engine's own docs say it provides neither.
 
+# Backstop: nothing in this script may hold the boot open. post-fs-data is a
+# blocking trigger in init, so a probe that waits forever means a guest that
+# never reaches the desktop.
+if [ -z "$MAGISK_BOUNDED" ]; then
+    MAGISK_BOUNDED=1 exec /system/bin/timeout 90 /system/bin/sh "$0" "$@"
+fi
+
 M={init_dir}
 LOG=/data/magisk-boot.log
 stage="$1"
@@ -132,11 +139,17 @@ say() {{
     return 0
 }}
 
+# Output goes to a file, not to $(...), and that is not a style choice. A
+# command that starts a daemon leaves the daemon holding the pipe, so a
+# command substitution waits for a process that is meant to stay alive - which
+# is exactly how the last build stopped the whole guest at post-fs-data and
+# never reached the desktop again.
 run() {{
-    out=$("$@" 2>&1)
+    "$@" >/data/adb/.probe 2>&1 </dev/null
     LAST=$?
     say "run $* -> rc=$LAST"
-    [ -n "$out" ] && printf '%s\\n' "$out" | while IFS= read -r line; do say "  | $line"; done
+    while IFS= read -r line; do say "  | $line"; done < /data/adb/.probe
+    rm -f /data/adb/.probe
     return 0
 }}
 
@@ -197,11 +210,6 @@ case "$stage" in
     run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
     run /system/bin/ls -la /debug_ramdisk
     run /system/bin/sh "$M/install.sh"
-    # The decisive experiment: privatise the namespace first with a tool that
-    # can actually do it, then let magiskd run inside that namespace. If the
-    # daemon lives here, the only thing standing in its way was that one mount.
-    run /system/bin/sh -c "/system/bin/toybox unshare -m $M/busybox sh -c '$M/busybox mount --make-rprivate / ; MAGISK_DEBUG=1 $RAM/magisk --daemon ; echo daemon-in-private-ns-rc=$?'"
-    run "$RAM/magisk" -V
     run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
     run "$RAM/magisk" --post-fs-data
     run "$RAM/magisk" --path
@@ -214,7 +222,8 @@ case "$stage" in
     run "$RAM/magisk" -V
     # MAGISK_DEBUG makes the daemon keep its own logging instead of handing it
     # to kmsg and dying quietly, which is what it did in the last build.
-    run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 8 $RAM/magisk --daemon >/data/local/tmp/magiskd.log 2>&1 ; echo daemon-rc=$? ; cat /data/local/tmp/magiskd.log"
+    run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 6 $RAM/magisk --daemon >/data/local/tmp/magiskd.log 2>&1 ; echo daemon-rc=$?"
+    run /system/bin/sh -c "cat /data/local/tmp/magiskd.log 2>/dev/null | tail -40"
     run /system/bin/sh -c "logcat -d -s magisk magiskd -t 80 2>&1 | tail -40"
     run /system/bin/sh -c "dmesg 2>/dev/null | tail -20"
     # What the daemon left behind, and its own log if it wrote one
