@@ -104,17 +104,18 @@ std::string patch_init_rc_for_container(std::string text) {
                  "    write /dev/kmsg \"wayondroid: before exec keymaster earlyBootEnded\"\n"
                  "    exec - system system -- /system/bin/vdc keymaster earlyBootEnded\n"
                  "    write /dev/kmsg \"wayondroid: after exec keymaster earlyBootEnded\"\n");
-    // SurfaceFlinger's RenderEngine composes in GLES by default, and in this
-    // image that GLES is ANGLE - which segfaults here: a null vertex array in
-    // gl::VertexArray::detachBuffer, reached from Skia's GrGLBuffer::Make, so
-    // the whole compositor dies in a boot loop. The Vulkan backend does not go
-    // through ANGLE at all, and it is also the only composition path whose
-    // buffers are Vulkan-backed, which is what the app needs to show a frame
-    // without copying it. Only set when the Vulkan path is the one in use:
-    // with the GLES encoder staged, SurfaceFlinger's GLES is gfxstream's own
-    // and works.
+    // SurfaceFlinger composes through Skia by default (SKIA_GL_THREADED), and
+    // this image's SkiaGL crashes on Mali: a null vertex array inside
+    // gl::VertexArray::detachBuffer, reached from GrGLBuffer::Make. The older
+    // non-Skia GLES RenderEngine ("gles") draws with plain GL and never builds
+    // a GrGLBuffer, so the code that dies is not on its path at all - while the
+    // guest's buffers stay Vulkan-backed, which is what zero-copy needs.
+    // The Vulkan backend is not an option here: this Android 13 branch has no
+    // SKIA_VK in RenderEngine ("Unrecognized RenderEngineType skiavkthreaded").
+    // Only set when the Vulkan capset is the one in use: with the GLES encoder
+    // staged, SurfaceFlinger's GLES is gfxstream's own and already works.
     const char* backend_prop =
-        kStageGlesEncoder ? "" : "    setprop debug.renderengine.backend skiavkthreaded\n";
+        kStageGlesEncoder ? "" : "    setprop debug.renderengine.backend gles\n";
     replace_once(&text, "\n    load_persist_props\n",
                  "\n"
                  "    write /dev/kmsg \"wayondroid: before load_persist_props\"\n"
