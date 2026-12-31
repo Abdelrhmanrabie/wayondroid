@@ -140,6 +140,26 @@ run() {{
     return 0
 }}
 
+# magiskd refuses to start unless /proc/self/exe lives inside the magisk
+# tmpfs. Magisk's connect_daemon (native/src/core/daemon.rs) compares the
+# resolved /proc/self/exe against get_magisk_tmp() and bails out with exactly
+# the line this ROM kept printing: "Start daemon on magisk tmpfs". That is why
+# every stage returned 255 while -c, --path and install.sh all worked - the
+# daemon was never attempted, and no mount was involved.
+#
+# get_magisk_tmp() picks /debug_ramdisk here because /debug_ramdisk/.magisk
+# exists, so the payload is copied there as real files. Symlinks would be
+# useless: /proc/self/exe resolves them straight back to /sbin.
+RAM=/debug_ramdisk
+mkdir -p "$RAM" 2>/dev/null
+for f in magisk magisk32 magisk64 magiskinit magiskboot magiskpolicy busybox stub.apk init-ld util_functions.sh; do
+    [ -e "$M/$f" ] && cp -f "$M/$f" "$RAM/$f" 2>/dev/null
+done
+chmod 755 "$RAM"/magisk "$RAM"/magisk32 "$RAM"/magisk64 "$RAM"/magiskinit "$RAM"/magiskboot "$RAM"/magiskpolicy "$RAM"/busybox 2>/dev/null
+ln -sf magisk "$RAM/su" 2>/dev/null
+say "ramdisk=$(ls -la $RAM 2>&1 | tr '\\n' '')"
+say "exe=$(readlink /proc/self/exe 2>&1)"
+
 say "=== start id=$(id 2>&1) ctx=$(cat /proc/self/attr/current 2>&1)"
 say "MAGISKTMP=${{MAGISKTMP-<unset>}}"
 say "sbin=$(ls -ld /sbin 2>&1)"
@@ -150,8 +170,8 @@ say "mounts=$(grep -E ' (/|/data|/sbin|/system|/dev) ' /proc/mounts 2>&1 | tr '\
 
 case "$stage" in
   post-fs-data)
-    run /sbin/magisk -c
-    run /sbin/magisk --path
+    run "$RAM/magisk" -c
+    run "$RAM/magisk" --path
     run /system/bin/toybox unshare -m /system/bin/true
     mkdir -p /data/adb/mountprobe 2>/dev/null
     run /system/bin/toybox mount -t tmpfs none /data/adb/mountprobe
@@ -180,21 +200,21 @@ case "$stage" in
     # The decisive experiment: privatise the namespace first with a tool that
     # can actually do it, then let magiskd run inside that namespace. If the
     # daemon lives here, the only thing standing in its way was that one mount.
-    run /system/bin/sh -c "/system/bin/toybox unshare -m $M/busybox sh -c '$M/busybox mount --make-rprivate / ; MAGISK_DEBUG=1 /sbin/magisk --daemon ; echo daemon-in-private-ns-rc=$?'"
-    run /sbin/magisk -V
+    run /system/bin/sh -c "/system/bin/toybox unshare -m $M/busybox sh -c '$M/busybox mount --make-rprivate / ; MAGISK_DEBUG=1 $RAM/magisk --daemon ; echo daemon-in-private-ns-rc=$?'"
+    run "$RAM/magisk" -V
     run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
-    run /sbin/magisk --post-fs-data
-    run /sbin/magisk --path
-    run /sbin/magisk -V
+    run "$RAM/magisk" --post-fs-data
+    run "$RAM/magisk" --path
+    run "$RAM/magisk" -V
     # The trigger callbacks above reach a running daemon; --daemon is the entry
     # point the binary's own help names for starting one. Bounded, because a
     # daemon that does not fork would otherwise hold post-fs-data open.
-    run /system/bin/timeout 8 /sbin/magisk --daemon
-    run /sbin/magisk --path
-    run /sbin/magisk -V
+    run /system/bin/timeout 8 "$RAM/magisk" --daemon
+    run "$RAM/magisk" --path
+    run "$RAM/magisk" -V
     # MAGISK_DEBUG makes the daemon keep its own logging instead of handing it
     # to kmsg and dying quietly, which is what it did in the last build.
-    run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 8 /sbin/magisk --daemon >/data/local/tmp/magiskd.log 2>&1 ; echo daemon-rc=$? ; cat /data/local/tmp/magiskd.log"
+    run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 8 $RAM/magisk --daemon >/data/local/tmp/magiskd.log 2>&1 ; echo daemon-rc=$? ; cat /data/local/tmp/magiskd.log"
     run /system/bin/sh -c "logcat -d -s magisk magiskd -t 80 2>&1 | tail -40"
     run /system/bin/sh -c "dmesg 2>/dev/null | tail -20"
     # What the daemon left behind, and its own log if it wrote one
@@ -205,15 +225,15 @@ case "$stage" in
     run /system/bin/sh -c "ls -la /data/adb /data/adb/magisk 2>&1"
     ;;
   service)
-    run /sbin/magisk --service
-    run /sbin/magisk -V
+    run "$RAM/magisk" --service
+    run "$RAM/magisk" -V
     ;;
   boot-complete)
-    run /sbin/magisk --boot-complete
+    run "$RAM/magisk" --boot-complete
     run /system/bin/sh "$M/install-app.sh"
     ;;
   zygote-restart)
-    run /sbin/magisk --zygote-restart
+    run "$RAM/magisk" --zygote-restart
     ;;
 esac
 
