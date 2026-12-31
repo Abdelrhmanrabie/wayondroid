@@ -15,10 +15,12 @@
 //    but those frames live in a host GL texture and there is nothing to hand
 //    out - every frame has to be read back.
 //
-// We ran on the GLES encoder because the Vulkan path crashed: Android's global
-// Vulkan commands did not resolve and SurfaceFlinger went into a boot loop.
-// gfxstream patch 04 in this tree is the fix for that, and it has never been
-// built or tried since it landed, so the default is back on Vulkan to find out.
-// Flip this to true to go back to the GLES encoder without touching anything
-// else; the capset follows it.
-constexpr bool kStageGlesEncoder = false;
+// Tried on Vulkan again on Dec 31 with gfxstream patch 04 in the build, and it
+// still boot-loops - but not on our side. The tombstone is a SIGSEGV inside the
+// image's own libGLESv2_angle.so, gl::VertexArray::detachBuffer reached from
+// GL_DeleteBuffers in surfaceflinger's GrGLBuffer::Make: ANGLE dereferences a
+// null vertex array when Skia creates and then deletes a GL buffer. Until that
+// library is fixed, the Vulkan path cannot composite, and zero-copy needs it.
+// So the GLES encoder is the default again: slower by one readback a frame, and
+// the only path that boots.
+constexpr bool kStageGlesEncoder = true;
