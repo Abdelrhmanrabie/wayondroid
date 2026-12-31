@@ -132,9 +132,11 @@ stage="$1"
 LAST=0
 mkdir -p /data/adb 2>/dev/null
 
+# Written to the file and to logcat, and deliberately not to /dev/kmsg: a
+# write to kmsg blocks once logd stops draining the printk ring, and this runs
+# at post-fs-data, where one blocked write is a guest that never boots.
 say() {{
     echo "MAGISK[$stage] $*" >>"$LOG" 2>/dev/null
-    [ -w /dev/kmsg ] && echo "<6>MAGISK[$stage]: $*" >/dev/kmsg 2>/dev/null
     /system/bin/log -t "MAGISK_$stage" "$*" 2>/dev/null
     return 0
 }}
@@ -183,25 +185,24 @@ say "mounts=$(grep -E ' (/|/data|/sbin|/system|/dev) ' /proc/mounts 2>&1 | tr '\
 
 case "$stage" in
   post-fs-data)
-    # The essential path only. Everything that is a question rather than a
-    # step lives in rom/magisk-probe.sh, which boot.sh fetches at
-    # boot-complete - so a change to the diagnostics costs him no ROM
-    # download, which is the difference between 633 MB and a few KB.
-    run /system/bin/sh "$M/install.sh"
-    run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
-    run "$RAM/magisk" --post-fs-data
-    run /system/bin/timeout 8 "$RAM/magisk" --daemon
-    run "$RAM/magisk" -V
-    run /system/bin/sh -c "ls -la /debug_ramdisk/.magisk 2>&1"
-    run /system/bin/sh -c "tail -20 /data/adb/magisk.log 2>/dev/null"
+    # Nothing here may block. post-fs-data is a blocking trigger in init, so a
+    # command that hangs is a guest that never reaches the desktop - which is
+    # exactly what happened: the log stopped one line after install.sh and the
+    # whole system waited there.
+    #
+    # Two rules follow. Every step is bounded by timeout, and magiskpolicy is
+    # not called at all: SELinux is permissive in this container (enforce=0),
+    # so there are no rules to load, and --live was the step that hung.
+    run /system/bin/timeout 45 /system/bin/sh "$M/install.sh"
+    run /system/bin/timeout 10 "$RAM/magisk" --daemon
+    run /system/bin/timeout 5 "$RAM/magisk" -V
     ;;
   service)
-    run "$RAM/magisk" --service
-    run "$RAM/magisk" -V
+    run /system/bin/timeout 10 "$RAM/magisk" --service
     ;;
   boot-complete)
-    run "$RAM/magisk" --boot-complete
-    run "$RAM/magisk" -V
+    run /system/bin/timeout 15 "$RAM/magisk" --boot-complete
+    run /system/bin/timeout 5 "$RAM/magisk" -V
     # The network is up by now, which is why the diagnostics are fetched here
     # rather than baked into the image. toybox's wget is tried first because
     # it carries TLS; busybox is the fallback. A failed fetch costs nothing.
@@ -220,7 +221,7 @@ case "$stage" in
     run /system/bin/sh "$M/install-app.sh"
     ;;
   zygote-restart)
-    run "$RAM/magisk" --zygote-restart
+    run /system/bin/timeout 10 "$RAM/magisk" --zygote-restart
     ;;
 esac
 
