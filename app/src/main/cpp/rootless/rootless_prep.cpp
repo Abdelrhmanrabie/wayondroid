@@ -1,5 +1,6 @@
 #include "rootless_prep.h"
 #include "ext4_extract.h"
+#include "gpu_path.h"
 #include "../utils/vine_utils.h"
 #include "../diagnostics/vulkan_probe.h"
 
@@ -816,7 +817,7 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // one has to go through the host's Vulkan and its compositor.
     bool gfxstream_egl = false;
     std::string gfxstream_refused;
-    if (o.gpu) {
+    if (o.gpu && kStageGlesEncoder) {
         for (const char* candidate : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
             const std::string from = o.lib_dir + "/" + candidate;
             if (!is_regular_file(from)) continue;

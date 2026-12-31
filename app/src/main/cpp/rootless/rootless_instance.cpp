@@ -1,5 +1,6 @@
 #include "rootless_instance.h"
 #include "vulkan_stage.h"
+#include "gpu_path.h"
 #include "../utils/vine_utils.h"
 #include "../display/vinefb.h"
 
@@ -447,11 +448,16 @@ bool Instance::launch_services(std::string* error) {
         // Without it the guest is on ANGLE over the host's Vulkan, and asking
         // for GLES only breaks it: the host then builds EGL-on-EGL buffers the
         // Vulkan renderer refuses ("Data buffers should be vulkanOnly").
+        // Only what was actually staged decides the capset (gpu_path.h). The
+        // encoder sitting in the APK's lib dir means nothing if the guest was
+        // never given it.
         bool guest_gles = false;
-        for (const char* name : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
-            if (is_regular_file(cfg_.lib_dir + "/" + name)) {
-                guest_gles = true;
-                break;
+        if (kStageGlesEncoder) {
+            for (const char* name : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
+                if (is_regular_file(cfg_.lib_dir + "/" + name)) {
+                    guest_gles = true;
+                    break;
+                }
             }
         }
         if (guest_gles) {
