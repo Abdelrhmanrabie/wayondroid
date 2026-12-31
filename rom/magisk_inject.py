@@ -156,6 +156,17 @@ case "$stage" in
     mkdir -p /data/adb/mountprobe 2>/dev/null
     run /system/bin/toybox mount -t tmpfs none /data/adb/mountprobe
     run /system/bin/toybox umount /data/adb/mountprobe
+    # magiskd's first act is to make every mount private (xmount NULL "/"
+    # MS_REC|MS_PRIVATE) and then put its tmpfs where --path points. Both are
+    # asked here separately, because a daemon that dies says nothing about
+    # which one it died on.
+    run /system/bin/toybox unshare -m /system/bin/sh -c "/system/bin/toybox mount --make-rprivate / && echo rprivate-in-a-new-namespace-ok"
+    run /system/bin/toybox mount --make-rprivate /
+    run /system/bin/toybox mount --make-rprivate /data
+    run /system/bin/toybox mount -t tmpfs none /debug_ramdisk
+    run /system/bin/toybox umount /debug_ramdisk
+    run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
+    run /system/bin/ls -la /debug_ramdisk
     run /system/bin/sh "$M/install.sh"
     run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
     run /sbin/magisk --post-fs-data
@@ -167,6 +178,12 @@ case "$stage" in
     run /system/bin/timeout 8 /sbin/magisk --daemon
     run /sbin/magisk --path
     run /sbin/magisk -V
+    # What the daemon left behind, and its own log if it wrote one
+    run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
+    run /system/bin/ls -la /debug_ramdisk
+    run /system/bin/ls -la /debug_ramdisk/.magisk
+    run /system/bin/sh -c "tail -30 /data/adb/magisk.log 2>/dev/null"
+    run /system/bin/sh -c "ls -la /data/adb /data/adb/magisk 2>&1"
     ;;
   service)
     run /sbin/magisk --service
@@ -223,9 +240,17 @@ INSTALL_APP_SH = """\
 M={init_dir}
 [ -f "$M/magisk.apk" ] || exit 0
 [ -f /data/adb/magisk/.app-installed ] && exit 0
-# pm's own output is the only thing that says why an install failed, so it is
-# printed for boot.sh to log rather than sent to /dev/null.
-pm install -r "$M/magisk.apk" 2>&1
+# pm refused the APK in place ("Can't open file:
+# /system/etc/init/magisk/magisk.apk" - the package manager cannot read that
+# file's context in this guest), and its own hint is the fix: install from
+# /data/local/tmp, which the shell user owns. pm's output is the only thing
+# that says why an install failed, so it is printed for boot.sh to log.
+mkdir -p /data/local/tmp 2>/dev/null
+cp "$M/magisk.apk" /data/local/tmp/magisk.apk 2>&1 || cp "$M/magisk.apk" /data/adb/magisk.apk 2>&1
+APP=/data/local/tmp/magisk.apk
+[ -f "$APP" ] || APP=/data/adb/magisk.apk
+chmod 644 "$APP" 2>/dev/null
+pm install -r "$APP" 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && touch /data/adb/magisk/.app-installed
 echo "install-app: pm install rc=$rc"
