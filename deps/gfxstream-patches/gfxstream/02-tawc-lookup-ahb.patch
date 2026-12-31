@@ -24,14 +24,19 @@ readColorBufferContents() binds the GL context itself (RecursiveScopedContextBin
 inside ColorBufferGl::readPixels), so it is safe off the render thread; it is the
 same call the emulator uses for screenshots.
 
+AHardwareBuffer_lockPlanes is the only way to learn the buffer's real row
+stride and it is API 29, while this library is built for API 28, so it is
+resolved with dlsym and AHardwareBuffer_lock is the fallback.
+
 --- a/host/frame_buffer.cpp
 +++ b/host/frame_buffer.cpp
-@@ -16,6 +16,13 @@
+@@ -16,6 +16,14 @@
  
  #include "frame_buffer.h"
  
 +#if defined(__ANDROID__)
 +#include <android/hardware_buffer.h>
++#include <dlfcn.h>
 +#include <map>
 +#include <mutex>
 +#include <vector>
@@ -40,7 +45,7 @@ same call the emulator uses for screenshots.
  #include <stdio.h>
  #include <string.h>
  #include <time.h>
-@@ -5666,3 +5673,132 @@
+@@ -5666,3 +5674,154 @@
  
  }  // namespace host
  }  // namespace gfxstream
@@ -70,6 +75,20 @@ same call the emulator uses for screenshots.
 +std::mutex gTawcFramesLock;
 +std::map<uint32_t, TawcFrame> gTawcFrames;
 +std::vector<uint32_t> gTawcFrameOrder;  // oldest first
++
++typedef int (*TawcLockPlanes)(AHardwareBuffer*, uint64_t, int32_t, const void*,
++                             AHardwareBuffer_Planes*);
++
++TawcLockPlanes tawcLockPlanes() {
++    static TawcLockPlanes fn = [] {
++        void* lib = dlopen("libnativewindow.so", RTLD_NOW);
++        if (!lib) {
++            return (TawcLockPlanes) nullptr;
++        }
++        return (TawcLockPlanes)dlsym(lib, "AHardwareBuffer_lockPlanes");
++    }();
++    return fn;
++}
 +
 +void tawcDropFrame(std::map<uint32_t, TawcFrame>::iterator it) {
 +    if (it->second.ahb) {
@@ -149,23 +168,31 @@ same call the emulator uses for screenshots.
 +        return nullptr;
 +    }
 +
++    // lockPlanes (API 29) is the only way to learn the buffer's real row
++    // stride, and this library is built for API 28: looked up at run time, with
++    // AHardwareBuffer_lock plus the stride we asked for as the fallback.
 +    AHardwareBuffer_Planes planes = {};
-+    if (AHardwareBuffer_lockPlanes(it->second.ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1,
-+                                   nullptr, &planes) != 0) {
-+        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): AHB lock failed", handle);
-+        return nullptr;
++    int locked = -1;
++    if (TawcLockPlanes lockPlanes = tawcLockPlanes()) {
++        locked = lockPlanes(it->second.ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr,
++                            &planes);
++    } else {
++        void* base = nullptr;
++        locked = AHardwareBuffer_lock(it->second.ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1,
++                                      nullptr, &base);
++        planes.planes[0].data = base;
++        planes.planes[0].rowStride = (uint32_t)(width * 4);
 +    }
-+    void* dst = planes.planes[0].data;
-+    if (!dst) {
-+        AHardwareBuffer_unlock(it->second.ahb, nullptr);
-+        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): AHB lock gave no memory", handle);
++    if (locked != 0 || !planes.planes[0].data) {
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): AHB lock failed", handle);
 +        return nullptr;
 +    }
 +    const size_t srcRow = bytes / height;
 +    const size_t dstRow = (size_t)planes.planes[0].rowStride;
 +    const size_t copyRow = srcRow < dstRow ? srcRow : dstRow;
++    uint8_t* dst = (uint8_t*)planes.planes[0].data;
 +    for (uint32_t y = 0; y < height; ++y) {
-+        memcpy((uint8_t*)dst + (size_t)y * dstRow, pixels.data() + (size_t)y * srcRow, copyRow);
++        memcpy(dst + (size_t)y * dstRow, pixels.data() + (size_t)y * srcRow, copyRow);
 +    }
 +    AHardwareBuffer_unlock(it->second.ahb, nullptr);
 +
