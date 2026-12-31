@@ -21,9 +21,15 @@
 // GL_DeleteBuffers in surfaceflinger's GrGLBuffer::Make: ANGLE dereferences a
 // null vertex array when Skia creates and then deletes a GL buffer. Until that
 // library is fixed, the Vulkan path cannot composite, and zero-copy needs it.
-// He decided to keep going on this path rather than fall back, so the answer to
-// that crash is not to retreat from it: SurfaceFlinger's RenderEngine is told
-// to compose in Vulkan (rootless_prep.cpp), which never enters ANGLE, and whose
-// buffers are the ones the app can be handed without a copy. The GLES encoder
-// stays one constant away for a build that has to boot no matter what.
-constexpr bool kStageGlesEncoder = false;
+// Tried to dodge it instead: SurfaceFlinger's RenderEngine on its Vulkan backend
+// (debug.renderengine.backend), which never enters ANGLE. This image rejects it
+// outright - "Unrecognized RenderEngineType skiavkthreaded; ignoring!" - because
+// the Android 13 branch it is built from has no Vulkan backend in RenderEngine at
+// all; only gles, threaded, skiagl and skiaglthreaded exist there.
+//
+// So on this image there are exactly two ways to composite: ANGLE, which crashes
+// in gl::VertexArray::detachBuffer, and gfxstream's GLES encoder, which works
+// and costs one readback a frame. Zero-copy needs a newer base image (Android 14
+// has the Vulkan backend in RenderEngine) or a fixed ANGLE inside this one.
+// Until that decision is taken, this is the path that boots.
+constexpr bool kStageGlesEncoder = true;
