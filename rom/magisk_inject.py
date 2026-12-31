@@ -157,17 +157,31 @@ case "$stage" in
     run /system/bin/toybox mount -t tmpfs none /data/adb/mountprobe
     run /system/bin/toybox umount /data/adb/mountprobe
     # magiskd's first act is to make every mount private (xmount NULL "/"
-    # MS_REC|MS_PRIVATE) and then put its tmpfs where --path points. Both are
-    # asked here separately, because a daemon that dies says nothing about
-    # which one it died on.
-    run /system/bin/toybox unshare -m /system/bin/sh -c "/system/bin/toybox mount --make-rprivate / && echo rprivate-in-a-new-namespace-ok"
+    # MS_REC|MS_PRIVATE) and then put its tmpfs where --path points.
+    #
+    # The first build asked this with toybox and got rc=1 - but toybox mount
+    # answers "bad /etc/fstab: No such file or directory" for --make-rprivate,
+    # so that rc said nothing about the kernel. Busybox does issue the real
+    # mount(2) with MS_REC|MS_PRIVATE, so the question is asked with busybox
+    # here, and the toybox call is kept only to show the difference.
+    run /system/bin/sh -c "$M/busybox --list 2>&1 | grep -E '^(unshare|mount)$'"
+    run /system/bin/sh -c "/system/bin/toybox unshare -m $M/busybox sh -c '$M/busybox mount --make-rprivate / ; echo rprivate-rc=$? ; $M/busybox mount -t tmpfs none /debug_ramdisk ; echo tmpfs-rc=$? ; $M/busybox mount -t tmpfs none /sbin ; echo sbin-rc=$?'"
+    run /system/bin/sh -c "$M/busybox unshare -m $M/busybox mount --make-rprivate / ; echo busybox-unshare-rprivate-rc=$?"
+    run /system/bin/sh -c "$M/busybox mount --make-rslave / ; echo rslave-rc=$?"
+    run /system/bin/sh -c "$M/busybox mount -o remount,private / ; echo remount-private-rc=$?"
+    run /system/bin/sh -c "grep -E '^(Cap|Seccomp|NoNewPrivs|Uid|Gid)' /proc/self/status"
+    run /system/bin/sh -c "cat /sys/fs/selinux/enforce 2>&1 ; ls -l /sys/fs/selinux/policy 2>&1"
     run /system/bin/toybox mount --make-rprivate /
-    run /system/bin/toybox mount --make-rprivate /data
     run /system/bin/toybox mount -t tmpfs none /debug_ramdisk
     run /system/bin/toybox umount /debug_ramdisk
     run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
     run /system/bin/ls -la /debug_ramdisk
     run /system/bin/sh "$M/install.sh"
+    # The decisive experiment: privatise the namespace first with a tool that
+    # can actually do it, then let magiskd run inside that namespace. If the
+    # daemon lives here, the only thing standing in its way was that one mount.
+    run /system/bin/sh -c "/system/bin/toybox unshare -m $M/busybox sh -c '$M/busybox mount --make-rprivate / ; MAGISK_DEBUG=1 /sbin/magisk --daemon ; echo daemon-in-private-ns-rc=$?'"
+    run /sbin/magisk -V
     run "$M/magiskpolicy" --live --magisk "allow * magisk_file lnk_file *"
     run /sbin/magisk --post-fs-data
     run /sbin/magisk --path
@@ -178,6 +192,11 @@ case "$stage" in
     run /system/bin/timeout 8 /sbin/magisk --daemon
     run /sbin/magisk --path
     run /sbin/magisk -V
+    # MAGISK_DEBUG makes the daemon keep its own logging instead of handing it
+    # to kmsg and dying quietly, which is what it did in the last build.
+    run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 8 /sbin/magisk --daemon >/data/local/tmp/magiskd.log 2>&1 ; echo daemon-rc=$? ; cat /data/local/tmp/magiskd.log"
+    run /system/bin/sh -c "logcat -d -s magisk magiskd -t 80 2>&1 | tail -40"
+    run /system/bin/sh -c "dmesg 2>/dev/null | tail -20"
     # What the daemon left behind, and its own log if it wrote one
     run /system/bin/sh -c "grep -E 'debug_ramdisk|magisk' /proc/mounts"
     run /system/bin/ls -la /debug_ramdisk
