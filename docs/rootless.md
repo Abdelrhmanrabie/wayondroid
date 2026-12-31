@@ -167,15 +167,33 @@ GPU. Built by `scripts/gpu/build-gpu.sh` (staged in jniLibs).
 - **Host:** `vine_kumquat` (`gpu/kumquat`) is rutabaga's kumquat server
   over `libgfxstream_backend.so`, plus the gralloc service
   (`deps/rutabaga-patches`) and an AHardwareBuffer socket.
-- **Frames, no copies:** with `ro.hardware.gralloc=vine` the
-  hwcomposer sends each buffer's handle over `android_wlegl`; vine_wl
-  writes its resource id into the vinefb header (`gpu_resource`);
-  DisplayBridge asks vine_kumquat for that ColorBuffer's AHB once
-  (abstract socket `gpu_ahb_socket()`, `tawc_gfxstream_lookup_ahb`) and
-  shows it on a child SurfaceControl of the view's window
+- **Frames:** with `ro.hardware.gralloc=vine` the hwcomposer sends each
+  buffer's handle over `android_wlegl`; vine_wl writes its resource id
+  into the vinefb header (`gpu_resource`); DisplayBridge asks
+  vine_kumquat for that ColorBuffer's frame (abstract socket
+  `gpu_ahb_socket()`, `tawc_gfxstream_frame_ahb`) and shows the AHB it
+  gets back on a child SurfaceControl of the view's window
   (`display/gpu_presenter.cpp`, Android 10+). vine_wl releases a buffer
   when the next one replaces it; there is no fence between the guest's
   next render and the host compositor, so tearing is possible.
+- **Why the frame is read back.** It is not a zero-copy handoff, and it
+  cannot be one with the GLES renderer: `FrameBuffer::exportColorBuffer`
+  is the Vulkan path (`ColorBuffer::Impl::exportBlob()` returns nullopt
+  without a `mColorBufferVk`), and under EglOnEgl a color buffer's pixels
+  live only in the host's GL texture. The guest's own gralloc buffer does
+  not hold them either - `vine_gpu_unlock` transfers only when the guest
+  CPU wrote the buffer. So vine_kumquat reads the color buffer back
+  (`FrameBuffer::readColorBufferContents`, the call the emulator uses for
+  screenshots) into one AHB per resource, refilled on every request, and
+  hands that AHB to the app. The app asks on every frame; a cached AHB
+  that is never refilled shows the first frame that buffer held.
+- **Composition shaders.** The emulation shaders are compiled by the
+  host's GL, and with EglOnEgl that is a GLES context, where
+  `#version 330 core` does not compile ("Language version '330' unknown,
+  this compiler only supports up to version '320 es'"). gfxstream picks
+  330 whenever the core-profile flag is set, and the guest's EGL sets it
+  from the profile mask, so `gles_context.cpp` now takes the version from
+  the driver's own `GL_VERSION` string (gfxstream patch 12).
 
 ## Ownership store
 

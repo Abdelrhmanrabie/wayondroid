@@ -28,8 +28,10 @@ type SendHandle = unsafe extern "C" fn(*const libc::c_void, c_int) -> c_int;
 type Release = unsafe extern "C" fn(*mut libc::c_void);
 
 extern "C" {
-    // libgfxstream_backend (gfxstream patch 02): a ColorBuffer's AHB, acquired
-    fn tawc_gfxstream_lookup_ahb(handle: u32) -> *mut libc::c_void;
+    // libgfxstream_backend (gfxstream patch 02): the frame a color buffer holds
+    // right now, read back into an AHB kept for that resource. The AHB comes
+    // with a reference the caller releases.
+    fn tawc_gfxstream_frame_ahb(handle: u32, width: u32, height: u32) -> *mut libc::c_void;
 }
 
 fn nativewindow(name: &CStr) -> *mut libc::c_void {
@@ -67,12 +69,15 @@ fn ahb_export(ahb: i64) -> Result<i32, ()> {
 /// Answers one app connection on the AHB socket until it closes
 fn serve_ahb(fd: c_int, send: SendHandle, release: Release) {
     loop {
-        let mut id = [0u8; 4];
-        let n = unsafe { libc::recv(fd, id.as_mut_ptr().cast(), 4, 0) };
-        if n != 4 {
+        // One request: the color buffer's id and the frame's size, three
+        // little-endian words
+        let mut req = [0u8; 12];
+        let n = unsafe { libc::recv(fd, req.as_mut_ptr().cast(), 12, 0) };
+        if n != 12 {
             break;
         }
-        let ahb = unsafe { tawc_gfxstream_lookup_ahb(u32::from_le_bytes(id)) };
+        let word = |i: usize| u32::from_le_bytes([req[i], req[i + 1], req[i + 2], req[i + 3]]);
+        let ahb = unsafe { tawc_gfxstream_frame_ahb(word(0), word(4), word(8)) };
         let status: u32 = if ahb.is_null() { 1 } else { 0 };
         let sent = unsafe { libc::send(fd, status.to_le_bytes().as_ptr().cast(), 4, libc::MSG_NOSIGNAL) } == 4
             && (ahb.is_null() || unsafe { send(ahb, fd) } == 0);

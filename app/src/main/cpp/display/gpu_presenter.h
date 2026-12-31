@@ -12,11 +12,11 @@ struct ASurfaceControl;
 
 namespace vine::display {
 
-// Shows guest frames that stay on the host GPU (vinefb gpu_resource)
-// without copying them: the GPU server hands over each resource's
-// AHardwareBuffer once, and frames go to a child SurfaceControl of the
-// window. Needs Android 10's SurfaceControl NDK; supported() is false
-// before that and the caller keeps to CPU frames.
+// Shows guest frames that stay on the host GPU (vinefb gpu_resource): the
+// GPU server reads the color buffer back into an AHardwareBuffer on every
+// frame, and frames go to a child SurfaceControl of the window. Needs
+// Android 10's SurfaceControl NDK; supported() is false before that and the
+// caller keeps to CPU frames.
 class GpuPresenter {
 public:
     GpuPresenter() = default;
@@ -43,7 +43,7 @@ public:
     void reset();
 
 private:
-    AHardwareBuffer* buffer(uint32_t resource);
+    AHardwareBuffer* buffer(uint32_t resource, uint32_t width, uint32_t height);
     bool connect();
     void disconnect();
     void drop_buffers();
@@ -57,7 +57,7 @@ private:
     bool rate_dirty_ = false;
     int sock_ = -1;
     int64_t retry_after_ms_ = 0;
-    // Newest last; resource ids are never reused, so entries stay valid
+    // Newest last; one handle per resource, replaced as frames arrive
     std::vector<std::pair<uint32_t, AHardwareBuffer*>> buffers_;
 };
 

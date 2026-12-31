@@ -1,0 +1,82 @@
+From: tawc
+Origin: own
+
+Compile the emulation shaders for the API the host runs.
+
+The guest's SurfaceFlinger crashed on its first GLES blit:
+
+  kumquat: gfxstream error: [gles_context.cpp(2756)] fail to compile. infolog
+  0:1: P0007: Language version '330' unknown, this compiler only supports up to
+  version '320 es'
+
+GLEScontext picks "#version 330 core" whenever the core-profile flag is set, and
+that flag comes from the guest's own EGL profile mask (EglContext sets it from
+EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR). With EglOnEgl the host is a GLES
+context whatever the flag says, and a GLES compiler rejects 330 outright, so the
+blit program never links and anything that blits - SurfaceFlinger's composition
+included - draws nothing.
+
+The version now follows the driver's own GL_VERSION string: a host that reports
+OpenGL ES gets "#version 300 es", everything else keeps the old behaviour.
+
+--- a/host/gl/glestranslator/common/gles_context.cpp
++++ b/host/gl/glestranslator/common/gles_context.cpp
+@@ -2606,14 +2606,27 @@
+    color = texture(source_tex, v_texcoord);
+ })";
+ 
++// tawc: the shaders below are compiled by whatever GL the host runs, and with
++// EglOnEgl that is a GLES context. A GLES compiler rejects "#version 330 core"
++// ("Language version '330' unknown, this compiler only supports up to version
++// '320 es'") even when the core-profile flag is set, which the guest's EGL can
++// do through the profile mask, so the version follows the driver.
++const char* GLEScontext::shaderVersionPrefix() const {
++    const char* glVersion = reinterpret_cast<const char*>(dispatcher().glGetString(GL_VERSION));
++    if (glVersion && std::string(glVersion).find("OpenGL ES") != std::string::npos) {
++        return "#version 300 es\n";
++    }
++    return isCoreProfile() ? "#version 330 core\n" : "#version 300 es\n";
++}
++
+ void GLEScontext::initTexImageEmulation() {
+     if (m_textureEmulationProg) return;
+ 
+     auto& gl = dispatcher();
+ 
+-    std::string vshaderSrc = isCoreProfile() ? "#version 330 core\n" : "#version 300 es\n";
++    std::string vshaderSrc = shaderVersionPrefix();
+     vshaderSrc += kTexImageEmulationVShaderSrc;
+-    std::string fshaderSrc = isCoreProfile() ? "#version 330 core\n" : "#version 300 es\n";
++    std::string fshaderSrc = shaderVersionPrefix();
+     fshaderSrc += kTexImageEmulationFShaderSrc;
+ 
+     GLuint vshader =
+@@ -2830,11 +2843,11 @@
+     if (m_blitState.program) return;
+ 
+     std::string vshaderSrc =
+-        isCoreProfile() ? "#version 330 core\n" : "#version 300 es\n";
++        shaderVersionPrefix();
+     vshaderSrc += kTexImageEmulationVShaderSrcFlipped;
+ 
+     std::string fshaderSrc =
+-        isCoreProfile() ? "#version 330 core\n" : "#version 300 es\n";
++        shaderVersionPrefix();
+     fshaderSrc += kTexImageEmulationFShaderSrc;
+ 
+     GLuint vshader =
+--- a/host/gl/glestranslator/common/include/common/gles_context.h
++++ b/host/gl/glestranslator/common/include/common/gles_context.h
+@@ -496,6 +496,12 @@
+ 
+     bool isCoreProfile() const { return m_coreProfile; }
+     void setCoreProfile(bool core) { m_coreProfile = core; }
++    // tawc: the "#version" line the emulation shaders need. It follows the API
++    // the host actually runs, not the core-profile flag: a GLES context
++    // (EglOnEgl) rejects "#version 330 core" with "Language version '330'
++    // unknown, this compiler only supports up to version '320 es'", and the
++    // guest's EGL can set the profile mask that turns the flag on.
++    const char* shaderVersionPrefix() const;
+ 
+     // Utility functions for emulation
+     static GLuint compileAndValidateCoreShader(GLenum shaderType, const char* src);

@@ -147,7 +147,7 @@ void GpuPresenter::hide() {
 bool GpuPresenter::present(uint32_t resource, uint32_t width, uint32_t height, uint32_t seq) {
     const Api& a = api();
     if (!a.ok || !window_ || !resource || !width || !height) return false;
-    AHardwareBuffer* ahb = buffer(resource);
+    AHardwareBuffer* ahb = buffer(resource, width, height);
     if (!ahb) return false;
     if (!control_) {
         control_ = a.create_from_window(window_, "wayondroid-gpu");
@@ -171,18 +171,16 @@ bool GpuPresenter::present(uint32_t resource, uint32_t width, uint32_t height, u
     return true;
 }
 
-AHardwareBuffer* GpuPresenter::buffer(uint32_t resource) {
-    for (auto it = buffers_.begin(); it != buffers_.end(); ++it) {
-        if (it->first != resource) continue;
-        auto hit = *it;
-        buffers_.erase(it);
-        buffers_.push_back(hit);
-        return hit.second;
-    }
+AHardwareBuffer* GpuPresenter::buffer(uint32_t resource, uint32_t width, uint32_t height) {
+    // Asked for on every frame, not once per resource: the GPU server reads the
+    // color buffer back into the same AHB each time, and a cached AHB that is
+    // never refilled would show the frame that buffer held first.
     if (!connect()) return nullptr;
+    const uint32_t req[3] = {resource, width, height};
     uint32_t status = 1;
     AHardwareBuffer* ahb = nullptr;
-    if (send(sock_, &resource, 4, MSG_NOSIGNAL) != 4 || recv(sock_, &status, 4, 0) != 4) {
+    if (send(sock_, req, sizeof req, MSG_NOSIGNAL) != (ssize_t)sizeof req ||
+        recv(sock_, &status, 4, 0) != 4) {
         disconnect();
         return nullptr;
     }
@@ -190,6 +188,13 @@ AHardwareBuffer* GpuPresenter::buffer(uint32_t resource) {
     if (AHardwareBuffer_recvHandleFromUnixSocket(sock_, &ahb) != 0 || !ahb) {
         disconnect();
         return nullptr;
+    }
+    // A fresh handle to the same AHB replaces the last one for this resource
+    for (auto it = buffers_.begin(); it != buffers_.end(); ++it) {
+        if (it->first != resource) continue;
+        AHardwareBuffer_release(it->second);
+        it->second = ahb;
+        return ahb;
     }
     if (buffers_.size() >= kMaxBuffers) {
         AHardwareBuffer_release(buffers_.front().second);

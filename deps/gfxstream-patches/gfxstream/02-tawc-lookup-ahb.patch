@@ -1,72 +1,175 @@
 From: tawc
 Origin: own
 
-Add a tawc-namespaced C entry point inside libgfxstream_backend.so
-that maps a gfxstream ColorBuffer handle to its AHardwareBuffer*.
+Give the compositor a frame it can show, from a GLES color buffer.
 
-The compositor uses this from the `tawc_gfxstream` Wayland handler:
-the chroot presents only a ColorBuffer id, and the compositor imports
-the resolved AHB through the existing android_wlegl texture path.
+The first guest that booted with the gfxstream GLES renderer drew, composed and
+committed frames, and the app showed none of them:
 
-The symbol lives in frame_buffer.cpp so it can use gfxstream's private
-types without dragging the full gfxstream include tree into the Rust
-crate. The returned AHB has a bumped refcount (we call
-AHardwareBuffer_acquire — exportColorBuffer / dupExternalMemory on
-Android does not do it), so the caller must release it.
+  tawc_gfxstream_lookup_ahb(12): exportColorBuffer returned nullopt
 
-See notes/gfxstream-bridge.md "WSI plan: custom Vulkan WSI" for
-the surrounding design.
+exportColorBuffer is the Vulkan path: ColorBuffer::Impl::exportBlob() returns
+nullopt whenever mColorBufferVk is null, and with EglOnEgl there is no Vulkan
+color buffer at all - the pixels live in the host's GL texture and nowhere
+else. They are not in the guest's gralloc buffer either: the guest transfers
+them there only when its CPU wrote the buffer (vine_gpu_unlock), which never
+happens for a rendered frame.
 
-diff --git a/host/frame_buffer.cpp b/host/frame_buffer.cpp
-index 875be4e..c6e6a95 100644
+So the frame is read back instead, into an AHardwareBuffer the app can hand to
+SurfaceControl, kept one per resource so a frame does not allocate. It is
+refilled on every request: a cached AHB that is not refilled shows the frame
+that buffer held the first time.
+
+readColorBufferContents() binds the GL context itself (RecursiveScopedContextBind
+inside ColorBufferGl::readPixels), so it is safe off the render thread; it is the
+same call the emulator uses for screenshots.
+
 --- a/host/frame_buffer.cpp
 +++ b/host/frame_buffer.cpp
-@@ -16,6 +16,10 @@
+@@ -16,6 +16,13 @@
  
  #include "frame_buffer.h"
  
 +#if defined(__ANDROID__)
 +#include <android/hardware_buffer.h>
++#include <map>
++#include <mutex>
++#include <vector>
 +#endif
 +
  #include <stdio.h>
  #include <string.h>
  #include <time.h>
-@@ -5666,3 +5670,37 @@ void FrameBuffer::applyScreenshotBackground(const int width, const int height,
+@@ -5666,3 +5673,132 @@
  
  }  // namespace host
  }  // namespace gfxstream
 +
 +#if defined(__ANDROID__)
-+// tawc-fork: resolve a gfxstream ColorBuffer handle to its AHB.
-+// The returned AHB has refcount += 1 (we call AHardwareBuffer_acquire);
-+// caller must release it. exportColorBuffer / dupExternalMemory on
-+// Android does not bump the refcount on its own (`AHardwareBuffer*` is
-+// not "duped"), so we have to do it here.
-+extern "C" AHardwareBuffer* tawc_gfxstream_lookup_ahb(uint32_t handle) {
++// tawc-fork: a color buffer's pixels as an AHardwareBuffer the app can show.
++//
++// The GLES renderer keeps every color buffer in a host GL texture, so there is
++// nothing to export: ColorBuffer::Impl::exportBlob() is the Vulkan path and
++// returns nullopt without a Vulkan color buffer. The frame is read back
++// instead, into an AHB kept per resource and refilled on every request - a
++// cached AHB that is not refilled shows the frame that buffer held the first
++// time. readColorBufferContents() binds the GL context itself, so this is safe
++// off the render thread; it is the same call the emulator uses for screenshots.
++namespace {
++
++struct TawcFrame {
++    AHardwareBuffer* ahb = nullptr;
++    uint32_t width = 0;
++    uint32_t height = 0;
++};
++
++// The guest cycles through a handful of buffers; past this the oldest goes, so
++// a guest that frees resources cannot grow this without bound.
++constexpr size_t kMaxTawcFrames = 8;
++
++std::mutex gTawcFramesLock;
++std::map<uint32_t, TawcFrame> gTawcFrames;
++std::vector<uint32_t> gTawcFrameOrder;  // oldest first
++
++void tawcDropFrame(std::map<uint32_t, TawcFrame>::iterator it) {
++    if (it->second.ahb) {
++        AHardwareBuffer_release(it->second.ahb);
++    }
++    for (auto o = gTawcFrameOrder.begin(); o != gTawcFrameOrder.end(); ++o) {
++        if (*o == it->first) {
++            gTawcFrameOrder.erase(o);
++            break;
++        }
++    }
++    gTawcFrames.erase(it);
++}
++
++}  // namespace
++
++extern "C" AHardwareBuffer* tawc_gfxstream_frame_ahb(uint32_t handle, uint32_t width,
++                                                     uint32_t height) {
 +    auto* fb = gfxstream::host::FrameBuffer::getFB();
 +    if (!fb) {
-+        GFXSTREAM_ERROR("tawc_gfxstream_lookup_ahb(%u): FrameBuffer not initialized", handle);
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): FrameBuffer not initialized", handle);
 +        return nullptr;
 +    }
-+    auto info = fb->exportColorBuffer(static_cast<gfxstream::host::HandleType>(handle));
-+    if (!info) {
-+        GFXSTREAM_ERROR(
-+            "tawc_gfxstream_lookup_ahb(%u): exportColorBuffer returned nullopt; "
-+            "ColorBuffer not in FrameBuffer", handle);
++    if (!width || !height) {
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): no size", handle);
 +        return nullptr;
 +    }
-+    // descriptorInfo.handle is int64_t on Android, holding an
-+    // AHardwareBuffer* (see external_object_manager.h, ExternalHandleInfo).
-+    AHardwareBuffer* ahb = reinterpret_cast<AHardwareBuffer*>(
-+        static_cast<intptr_t>(info->descriptorInfo.handle));
-+    if (!ahb) {
-+        GFXSTREAM_ERROR(
-+            "tawc_gfxstream_lookup_ahb(%u): exportColorBuffer ok but descriptorInfo.handle "
-+            "is null", handle);
++
++    // The readback's size first: the color buffer's own format decides it, and
++    // a handle that is not a readable color buffer says so here.
++    size_t bytes = 0;
++    if (!fb->readColorBufferContents(handle, &bytes, nullptr) || bytes == 0) {
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): not a readable color buffer", handle);
 +        return nullptr;
 +    }
-+    AHardwareBuffer_acquire(ahb);
-+    return ahb;
++
++    std::lock_guard<std::mutex> lock(gTawcFramesLock);
++    auto it = gTawcFrames.find(handle);
++    if (it != gTawcFrames.end() && (it->second.width != width || it->second.height != height)) {
++        tawcDropFrame(it);
++        it = gTawcFrames.end();
++    }
++    if (it == gTawcFrames.end()) {
++        AHardwareBuffer_Desc desc = {};
++        desc.width = width;
++        desc.height = height;
++        desc.layers = 1;
++        desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
++        desc.usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
++                     AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
++                     AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
++        AHardwareBuffer* ahb = nullptr;
++        if (AHardwareBuffer_allocate(&desc, &ahb) != 0 || !ahb) {
++            GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): no AHB for %ux%u", handle, width,
++                            height);
++            return nullptr;
++        }
++        while (gTawcFrameOrder.size() >= kMaxTawcFrames) {
++            auto oldest = gTawcFrames.find(gTawcFrameOrder.front());
++            if (oldest == gTawcFrames.end()) {
++                gTawcFrameOrder.erase(gTawcFrameOrder.begin());
++                continue;
++            }
++            tawcDropFrame(oldest);
++        }
++        TawcFrame frame;
++        frame.ahb = ahb;
++        frame.width = width;
++        frame.height = height;
++        it = gTawcFrames.emplace(handle, frame).first;
++        gTawcFrameOrder.push_back(handle);
++    }
++
++    std::vector<uint8_t> pixels(bytes);
++    if (!fb->readColorBufferContents(handle, &bytes, pixels.data())) {
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): readback failed", handle);
++        return nullptr;
++    }
++
++    AHardwareBuffer_Planes planes = {};
++    if (AHardwareBuffer_lockPlanes(it->second.ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1,
++                                   nullptr, &planes) != 0) {
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): AHB lock failed", handle);
++        return nullptr;
++    }
++    void* dst = planes.planes[0].data;
++    if (!dst) {
++        AHardwareBuffer_unlock(it->second.ahb, nullptr);
++        GFXSTREAM_ERROR("tawc_gfxstream_frame_ahb(%u): AHB lock gave no memory", handle);
++        return nullptr;
++    }
++    const size_t srcRow = bytes / height;
++    const size_t dstRow = (size_t)planes.planes[0].rowStride;
++    const size_t copyRow = srcRow < dstRow ? srcRow : dstRow;
++    for (uint32_t y = 0; y < height; ++y) {
++        memcpy((uint8_t*)dst + (size_t)y * dstRow, pixels.data() + (size_t)y * srcRow, copyRow);
++    }
++    AHardwareBuffer_unlock(it->second.ahb, nullptr);
++
++    AHardwareBuffer_acquire(it->second.ahb);
++    return it->second.ahb;
 +}
 +#endif  // __ANDROID__
