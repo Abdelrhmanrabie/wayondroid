@@ -77,6 +77,11 @@ fn ahb_export(ahb: i64) -> Result<i32, ()> {
 
 /// Answers one app connection on the AHB socket until it closes
 fn serve_ahb(fd: c_int, send: SendHandle, release: Release) {
+    // Which path the frames actually take, counted rather than judged by how
+    // the screen feels: zero-copy means the app was handed the renderer's own
+    // buffer, readback means we copied the frame out for it.
+    let mut served: u64 = 0;
+    let mut zero_copy: u64 = 0;
     loop {
         // One request, four little-endian words: the color buffer's id, the
         // frame's size, and whether the caller already holds this resource's
@@ -109,6 +114,20 @@ fn serve_ahb(fd: c_int, send: SendHandle, release: Release) {
         } else {
             0
         };
+        if status != 1 {
+            served += 1;
+            if !direct.is_null() {
+                zero_copy += 1;
+            }
+            if served % 300 == 0 {
+                eprintln!(
+                    "vine_kumquat: frames {}: zero-copy {}, readback {}",
+                    served,
+                    zero_copy,
+                    served - zero_copy
+                );
+            }
+        }
         let sent = unsafe { libc::send(fd, status.to_le_bytes().as_ptr().cast(), 4, libc::MSG_NOSIGNAL) } == 4
             && (status != 2 || unsafe { send(ahb, fd) } == 0);
         if !ahb.is_null() {
