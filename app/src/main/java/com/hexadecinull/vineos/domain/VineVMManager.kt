@@ -165,6 +165,7 @@ class VineVMManager @Inject constructor(
             "refresh=${instance.refreshHz}",
             "network=${if (prefs.guestNetwork.first()) "nat" else "none"}",
             "graphics=${if (prefs.gpuAcceleration.first()) "gfxstream" else "cpu"}",
+            "vulkan=${if (prefs.gpuAcceleration.first() && prefs.vulkanRendering.first()) 1 else 0}",
             "qemu32=${if (needs32) 1 else 0}",
             timeoutMs = 120_000,
         )
@@ -388,8 +389,19 @@ class VineVMManager @Inject constructor(
     }
 
     private fun fail(instanceId: String, reason: String) {
-        errorFlows.getOrPut(instanceId) { MutableStateFlow(null) }.value = reason
+        val flow = errorFlows.getOrPut(instanceId) { MutableStateFlow(null) }
+        flow.value = reason
         setStatus(instanceId, VMStatus.ERROR)
+        // A failed start with Vulkan on is the expected outcome on an image whose
+        // ANGLE cannot composite, so the switch goes back off: the next start is
+        // then the GLES path that boots, instead of the same failure again.
+        scope.launch {
+            if (prefs.vulkanRendering.first()) {
+                prefs.setVulkanRendering(false)
+                flow.value = "$reason\n\nVulkan is switched back off, so the next start uses GLES."
+            }
+        }
+    }
     }
 
     private fun setStatus(instanceId: String, status: VMStatus) {

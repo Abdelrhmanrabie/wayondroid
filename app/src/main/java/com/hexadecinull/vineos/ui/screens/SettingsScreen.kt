@@ -37,6 +37,7 @@ data class AppSettings(
     val avoidCutout: Boolean = false,
     val guestNetwork: Boolean = true,
     val gpuAcceleration: Boolean = false,
+    val vulkanRendering: Boolean = false,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,6 +185,19 @@ fun SettingsScreen(
                     subtitle = "Render rootless instances on your phone's GPU through gfxstream. Takes effect on the next start",
                     checked = settings.gpuAcceleration,
                     onCheckedChange = { onSettingsChange(settings.copy(gpuAcceleration = it)) }
+                )
+                SwitchSettingsItem(
+                    icon = Icons.Outlined.Bolt,
+                    title = "Vulkan rendering (experimental)",
+                    subtitle = if (settings.gpuAcceleration) {
+                        "Composite the guest through Vulkan instead of GLES. Faster when it works, and it is the only path that could ever avoid the per-frame copy. If a start fails, this switches itself back off and the next start uses GLES"
+                    } else {
+                        "Turn on GPU acceleration first"
+                    },
+                    checked = settings.vulkanRendering && settings.gpuAcceleration,
+                    onCheckedChange = {
+                        if (settings.gpuAcceleration) onSettingsChange(settings.copy(vulkanRendering = it))
+                    }
                 )
                 SwitchSettingsItem(
                     icon = Icons.Outlined.Code,

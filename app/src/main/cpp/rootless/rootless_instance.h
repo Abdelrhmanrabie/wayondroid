@@ -21,6 +21,7 @@ struct InstanceConfig {
     int boot_timeout_s = 900;    // first boots compile every app
     bool host_has_32bit = false;
     bool gpu = false;            // graphics=gfxstream: vine_kumquat on the host GPU
+    bool vulkan = false;         // composite through ANGLE on gfxstream's Vulkan HAL
 };
 
 struct ExecResult {

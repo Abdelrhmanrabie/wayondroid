@@ -333,6 +333,7 @@ bool Instance::start(std::string* error) {
         o.dpi = cfg_.dpi;
         o.host_has_32bit = cfg_.host_has_32bit;
         o.gpu = cfg_.gpu;
+        o.vulkan = cfg_.vulkan;
         o.ram_mb = cfg_.ram_mb;
         std::string why;
         const bool ok = extract_rootfs(layout_, &why) && prepare_rootfs(layout_, o, &why);
@@ -452,7 +453,7 @@ bool Instance::launch_services(std::string* error) {
         // encoder sitting in the APK's lib dir means nothing if the guest was
         // never given it.
         bool guest_gles = false;
-        if (kStageGlesEncoder) {
+        if (gpu_path::stage_gles_encoder(cfg_.vulkan)) {
             for (const char* name : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
                 if (is_regular_file(cfg_.lib_dir + "/" + name)) {
                     guest_gles = true;

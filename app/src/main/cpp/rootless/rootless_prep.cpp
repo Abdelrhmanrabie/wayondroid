@@ -115,7 +115,7 @@ std::string patch_init_rc_for_container(std::string text) {
     // Only set when the Vulkan capset is the one in use: with the GLES encoder
     // staged, SurfaceFlinger's GLES is gfxstream's own and already works.
     const char* backend_prop =
-        kStageGlesEncoder ? "" : "    setprop debug.renderengine.backend gles\n";
+        gpu_path::stage_gles_encoder(o.vulkan) ? "" : "    setprop debug.renderengine.backend gles\n";
     replace_once(&text, "\n    load_persist_props\n",
                  "\n"
                  "    write /dev/kmsg \"wayondroid: before load_persist_props\"\n"
@@ -830,7 +830,7 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
     // one has to go through the host's Vulkan and its compositor.
     bool gfxstream_egl = false;
     std::string gfxstream_refused;
-    if (o.gpu && kStageGlesEncoder) {
+    if (o.gpu && gpu_path::stage_gles_encoder(o.vulkan)) {
         for (const char* candidate : {"libEGL_gfxstream.so", "libEGL_emulation.so"}) {
             const std::string from = o.lib_dir + "/" + candidate;
             if (!is_regular_file(from)) continue;

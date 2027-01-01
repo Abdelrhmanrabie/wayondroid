@@ -32,4 +32,17 @@
 // and costs one readback a frame. Zero-copy needs a newer base image (Android 14
 // has the Vulkan backend in RenderEngine) or a fixed ANGLE inside this one.
 // Until that decision is taken, this is the path that boots.
-constexpr bool kStageGlesEncoder = true;
+// The choice is runtime now, not compile time: the app has a Vulkan switch in
+// settings. Vulkan is the guest compositing through ANGLE over gfxstream's
+// Vulkan HAL, the only path that can ever hand out a zero-copy buffer, and on
+// this Android 13 image it still dies in ANGLE's gl::VertexArray::detachBuffer.
+// GLES is therefore the default and stays the default; Vulkan runs only when it
+// was asked for, and the app turns the switch back off when a Vulkan start
+// fails, because the two paths cannot be swapped inside a running guest.
+namespace gpu_path {
+
+// true: stage gfxstream's own GLES encoder (EglOnEgl, one readback a frame).
+// false: leave the guest on ANGLE over the Vulkan HAL.
+inline bool stage_gles_encoder(bool vulkan_requested) { return !vulkan_requested; }
+
+}  // namespace gpu_path

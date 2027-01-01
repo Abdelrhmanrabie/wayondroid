@@ -45,6 +45,8 @@ class SettingsViewModel @Inject constructor(private val prefs: AppPreferences) :
         partial.copy(guestNetwork = value)
     }.combine(prefs.gpuAcceleration) { partial, value ->
         partial.copy(gpuAcceleration = value)
+    }.combine(prefs.vulkanRendering) { partial, value ->
+        partial.copy(vulkanRendering = value)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(),
@@ -67,6 +69,7 @@ class SettingsViewModel @Inject constructor(private val prefs: AppPreferences) :
             if (newSettings.avoidCutout != current.avoidCutout) prefs.setAvoidCutout(newSettings.avoidCutout)
             if (newSettings.guestNetwork != current.guestNetwork) prefs.setGuestNetwork(newSettings.guestNetwork)
             if (newSettings.gpuAcceleration != current.gpuAcceleration) prefs.setGpuAcceleration(newSettings.gpuAcceleration)
+            if (newSettings.vulkanRendering != current.vulkanRendering) prefs.setVulkanRendering(newSettings.vulkanRendering)
         }
     }
 }

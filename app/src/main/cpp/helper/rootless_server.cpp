@@ -190,6 +190,7 @@ void RootlessServer::cmd_start(const std::string& id, const std::vector<std::str
         else if (k == "ram_mb") cfg.ram_mb = to_int(v, cfg.ram_mb);
         else if (k == "boot_timeout") cfg.boot_timeout_s = to_int(v, cfg.boot_timeout_s);
         else if (k == "graphics") cfg.gpu = v == "gfxstream";
+        else if (k == "vulkan") cfg.vulkan = v == "1" || v == "true";
     }
     if (cfg.width < 64 || cfg.height < 64 || cfg.width > 8192 || cfg.height > 8192) {
         return reply(id, false, "unreasonable display size");
