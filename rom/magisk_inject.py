@@ -84,6 +84,8 @@ MAGISK_RC = """\
 
 on post-fs-data
     mkdir /debug_ramdisk/.magisk 0700
+    mkdir /debug_ramdisk/.magisk/device 0700
+    mkdir /debug_ramdisk/.magisk/worker 0700
     mkdir /sbin/.magisk 0700
     exec u:r:su:s0 root root -- /system/bin/sh {init_dir}/boot.sh post-fs-data
 
@@ -167,6 +169,16 @@ run() {{
 # useless: /proc/self/exe resolves them straight back to /sbin.
 RAM=/debug_ramdisk
 mkdir -p "$RAM" 2>/dev/null
+
+# magiskd binds its socket at <magisk_tmp>/.magisk/device/socket and exits at
+# once if that parent directory is missing: daemon.rs does
+# UnixListener::bind(&sock_path) and UnixListener does not create parents.
+# Only .magisk existed here, so the daemon logged "daemon started", died on the
+# bind, and the client - connect_daemon's retry loop, which has no timeout -
+# spun until `timeout` killed it. That is the rc=124 with no daemon left, and
+# it was never a policy or tmpfs problem.
+mkdir -p "$RAM/.magisk/device" "$RAM/.magisk/worker" 2>/dev/null
+chmod 700 "$RAM/.magisk/device" "$RAM/.magisk/worker" 2>/dev/null
 for f in magisk magisk32 magisk64 magiskinit magiskboot magiskpolicy busybox stub.apk init-ld util_functions.sh; do
     [ -e "$M/$f" ] && cp -f "$M/$f" "$RAM/$f" 2>/dev/null
 done
@@ -180,6 +192,7 @@ say "MAGISKTMP=${{MAGISKTMP-<unset>}}"
 say "sbin=$(ls -ld /sbin 2>&1)"
 say "sbin/.magisk=$(ls -ld /sbin/.magisk 2>&1)"
 say "debug_ramdisk/.magisk=$(ls -ld /debug_ramdisk/.magisk 2>&1)"
+say "device=$(ls -ld /debug_ramdisk/.magisk/device 2>&1) worker=$(ls -ld /debug_ramdisk/.magisk/worker 2>&1)"
 say "data/adb=$(ls -ld /data/adb 2>&1)"
 say "mounts=$(grep -E ' (/|/data|/sbin|/system|/dev) ' /proc/mounts 2>&1 | tr '\\n' ' ')"
 
