@@ -402,7 +402,6 @@ class VineVMManager @Inject constructor(
             }
         }
     }
-    }
 
     private fun setStatus(instanceId: String, status: VMStatus) {
         val flow = flowFor(instanceId)
