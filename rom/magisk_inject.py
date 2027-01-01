@@ -60,6 +60,9 @@ LIB_SUFFIX = ".so"
 ASSETS = ("util_functions.sh", "boot_patch.sh", "addon.d.sh", "stub.apk")
 
 SBIN = "/sbin"
+# The tmpfs boot.sh copies the payload into: get_magisk_tmp() picks it because
+# /debug_ramdisk/.magisk exists, and magiskd refuses to start anywhere else.
+RAM_DIR = "/debug_ramdisk"
 INIT_DIR = "/system/etc/init/magisk"
 INIT_RC = "/system/etc/init/magisk.rc"
 
@@ -556,6 +559,21 @@ def inject(image, payload, workdir, rc_text):
     app.write_text(INSTALL_APP_SH.format(init_dir=INIT_DIR))
     image.install_file(str(app), "%s/install-app.sh" % INIT_DIR, 0o755)
     added.append("%s/install-app.sh" % INIT_DIR)
+
+    # The Magisk app, and anything else in the guest that wants root, calls `su`
+    # by name - it is on PATH on a normal Magisk boot because magiskinit's magic
+    # mount puts it in /system/bin. This image has no mount namespace to do that
+    # with, so the door is a wrapper in the image itself: the app then finds su
+    # and magisk, and stops reporting "Installed: N/A" against a daemon that is
+    # running perfectly well.
+    for name, target in (("su", "%s/su" % RAM_DIR), ("magisk", "%s/magisk" % RAM_DIR)):
+        wrapper = Path(workdir) / ("bin-%s" % name)
+        wrapper.write_text("#!/system/bin/sh\n"
+                           "# The real one is in the tmpfs magiskd runs from; this is only\n"
+                           "# the name on PATH that the app and guest processes look for.\n"
+                           "exec %s \"$@\"\n" % target)
+        image.install_file(str(wrapper), "/system/bin/%s" % name, 0o755)
+        added.append("/system/bin/%s" % name)
 
     # /sbin: a real directory, with the daemon and its applets in it.
     if image.is_symlink(SBIN):
