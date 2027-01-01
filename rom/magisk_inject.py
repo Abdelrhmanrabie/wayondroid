@@ -223,11 +223,11 @@ case "$stage" in
     # so there are no rules to load, and --live was the step that hung.
     run /system/bin/timeout 45 /system/bin/sh "$M/install.sh"
     run /system/bin/timeout 10 "$RAM/magisk" --daemon
-    # Zygisk injects into zygote, and a failed injection takes zygote down - the
-    # boot animation he got the moment the app first opened - then keeps breaking
-    # app starts after it. Nothing in this container can host that injection yet,
-    # so it is written off explicitly rather than left to a default.
-    run /system/bin/timeout 10 "$RAM/magisk" --sqlite "REPLACE INTO settings (key,value) VALUES('zygisk',0)"
+    # Zygisk is deliberately NOT forced off here. It was, for one build, on the
+    # theory that it caused the soft reboot; the app's own log then showed the
+    # real cause (every mount EACCES on the passthrough rootfs), and forcing the
+    # setting would fight his choice every boot - he has a zygisk module
+    # installed and needs to be able to turn it on.
     # The magic mount - the bind mounts that put a module's files over /system -
     # happens in magiskd's post-fs-data stage, and this script used to start the
     # daemon and never call it. That is why no module ever mounted.
