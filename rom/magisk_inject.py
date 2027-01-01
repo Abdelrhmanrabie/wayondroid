@@ -221,6 +221,21 @@ case "$stage" in
     # Two rules follow. Every step is bounded by timeout, and magiskpolicy is
     # not called at all: SELinux is permissive in this container (enforce=0),
     # so there are no rules to load, and --live was the step that hung.
+    # Safety net for modules. A module that takes the guest down never lets it
+    # reach boot-complete, and there is no recovery key to press in a container,
+    # so the failed boot itself is the signal: the marker written here is removed
+    # only at boot-complete, and finding it still there means the last boot never
+    # finished. Magisk skips any module whose directory holds .disable, so one
+    # bad boot is enough to put every module out of the way and let the guest
+    # come back - which is exactly the loop zygisk_vector started.
+    if [ -f /data/adb/.boot-attempt ]; then
+        say "the last boot never completed: disabling every module"
+        for d in /data/adb/modules/*; do
+            [ -d "$d" ] && touch "$d/.disable" 2>/dev/null
+        done
+    fi
+    : > /data/adb/.boot-attempt 2>/dev/null
+
     run /system/bin/timeout 45 /system/bin/sh "$M/install.sh"
     run /system/bin/timeout 10 "$RAM/magisk" --daemon
     # Zygisk is deliberately NOT forced off here. It was, for one build, on the
@@ -239,6 +254,7 @@ case "$stage" in
     ;;
   boot-complete)
     run /system/bin/timeout 15 "$RAM/magisk" --boot-complete
+    rm -f /data/adb/.boot-attempt 2>/dev/null
     run /system/bin/timeout 5 "$RAM/magisk" -V
     # The network is up by now, which is why the diagnostics are fetched here
     # rather than baked into the image. toybox's wget is tried first because
