@@ -31,3 +31,34 @@ run /system/bin/sh -c "cat /data/adb/magisk.log 2>/dev/null | tail -40"
 # Is the daemon answering at all?
 run "$RAM/magisk" -V
 run /system/bin/sh -c "$RAM/su -c id 2>&1"
+
+# Root is up now (magisk -V answers and su returns uid=0), so the next question
+# is the one that decides whether modules can ever work here: can root in this
+# container make a mount namespace and mount a tmpfs? Magisk's module mounting
+# is exactly that - it builds a private mount view and bind-mounts each module's
+# files over /system - so no namespace or no CAP_SYS_ADMIN means no modules,
+# whatever the daemon says.
+#
+# Written to a file and run through su so the quoting stays honest and the whole
+# probe runs as the root context rather than the app's.
+cat > /data/adb/rootprobe.sh <<'ROOTPROBE'
+#!/system/bin/sh
+echo "whoami: $(id)"
+echo "--- caps"
+grep -E '^(Cap|Seccomp|NoNewPrivs)' /proc/self/status
+echo "--- mount namespace"
+unshare -m true 2>&1; echo "unshare-m-rc=$?"
+echo "--- tmpfs mount"
+mkdir -p /data/local/tmp/mnttest 2>&1
+mount -t tmpfs tmpfs /data/local/tmp/mnttest 2>&1; echo "mount-tmpfs-rc=$?"
+mount 2>/dev/null | grep mnttest
+umount /data/local/tmp/mnttest 2>/dev/null
+echo "--- magisk state"
+/debug_ramdisk/magisk --path 2>&1
+ls -la /data/adb/modules 2>&1
+ls /data/adb/magisk 2>&1 | head -20
+echo "--- magiskd log tail"
+tail -30 /cache/magisk.log 2>&1
+ROOTPROBE
+chmod 755 /data/adb/rootprobe.sh 2>/dev/null
+run /system/bin/timeout 25 "$RAM/su" -c /data/adb/rootprobe.sh
