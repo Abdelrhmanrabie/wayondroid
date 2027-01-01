@@ -62,3 +62,30 @@ tail -30 /cache/magisk.log 2>&1
 ROOTPROBE
 chmod 755 /data/adb/rootprobe.sh 2>/dev/null
 run /system/bin/timeout 25 "$RAM/su" -c /data/adb/rootprobe.sh
+
+# Modules. magiskd does its magic mount - the bind mounts that put each module's
+# files over /system - inside its post-fs-data stage, and this image never calls
+# that stage: boot.sh starts the daemon, runs install.sh and moves on. Magisk's
+# own magisk.rs has the subcommand (`--post-fs-data`, RequestCode::POST_FS_DATA,
+# bounded by POST_FS_DATA_WAIT_TIME), so the door is there and nobody knocked.
+#
+# Running it at boot-complete is late, but it is free: this probe is fetched at
+# boot, so the answer costs him no ROM download. What it prints decides whether
+# the next vrom is worth one - the mount list is the whole question.
+cat > /data/adb/pfdprobe.sh <<'PFD'
+#!/system/bin/sh
+echo "--- mounts mentioning magisk, before"
+mount 2>/dev/null | grep -c magisk
+echo "--- post-fs-data stage"
+timeout 60 /debug_ramdisk/magisk --post-fs-data 2>&1; echo "post-fs-data-rc=$?"
+echo "--- mounts mentioning magisk, after"
+mount 2>/dev/null | grep magisk | head -20
+echo "--- modules dir"
+ls -la /data/adb/modules 2>&1 | head -10
+echo "--- magisk log tail"
+tail -40 /cache/magisk.log 2>&1
+echo "--- su still works"
+/debug_ramdisk/su -c id 2>&1
+PFD
+chmod 755 /data/adb/pfdprobe.sh 2>/dev/null
+run /system/bin/timeout 90 "$RAM/su" -c /data/adb/pfdprobe.sh
