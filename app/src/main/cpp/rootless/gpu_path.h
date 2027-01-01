@@ -32,4 +32,4 @@
 // and costs one readback a frame. Zero-copy needs a newer base image (Android 14
 // has the Vulkan backend in RenderEngine) or a fixed ANGLE inside this one.
 // Until that decision is taken, this is the path that boots.
-constexpr bool kStageGlesEncoder = false;
+constexpr bool kStageGlesEncoder = true;
