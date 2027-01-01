@@ -290,6 +290,13 @@ cp "$M/magisk.apk" /data/local/tmp/magisk.apk 2>&1 || cp "$M/magisk.apk" /data/a
 APP=/data/local/tmp/magisk.apk
 [ -f "$APP" ] || APP=/data/adb/magisk.apk
 chmod 644 "$APP" 2>/dev/null
+# The copy inherits the label of the instance's own data dir (app_data_file
+# with the app's categories), and the package manager then refuses to read it:
+# "Unknown class fileSystem ... has no access to read file context
+# u:object_r:app_data_file:s0:c167,... (from path /data/local/tmp/magisk.apk)".
+# Give it the label pm expects for an APK. chcon and restorecon are both tried
+# because a permissive guest may carry only one of them.
+chcon u:object_r:apk_data_file:s0 "$APP" 2>/dev/null || restorecon "$APP" 2>/dev/null
 pm install -r "$APP" 2>&1
 rc=$?
 [ "$rc" -eq 0 ] && touch /data/adb/magisk/.app-installed
