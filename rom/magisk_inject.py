@@ -211,6 +211,15 @@ case "$stage" in
     # so there are no rules to load, and --live was the step that hung.
     run /system/bin/timeout 45 /system/bin/sh "$M/install.sh"
     run /system/bin/timeout 10 "$RAM/magisk" --daemon
+    # Zygisk injects into zygote, and a failed injection takes zygote down - the
+    # boot animation he got the moment the app first opened - then keeps breaking
+    # app starts after it. Nothing in this container can host that injection yet,
+    # so it is written off explicitly rather than left to a default.
+    run /system/bin/timeout 10 "$RAM/magisk" --sqlite "REPLACE INTO settings (key,value) VALUES('zygisk',0)"
+    # The magic mount - the bind mounts that put a module's files over /system -
+    # happens in magiskd's post-fs-data stage, and this script used to start the
+    # daemon and never call it. That is why no module ever mounted.
+    run /system/bin/timeout 60 "$RAM/magisk" --post-fs-data
     run /system/bin/timeout 5 "$RAM/magisk" -V
     ;;
   service)
@@ -292,7 +301,13 @@ mkdir -p /data/local/tmp 2>/dev/null
 cp "$M/magisk.apk" /data/local/tmp/magisk.apk 2>&1 || cp "$M/magisk.apk" /data/adb/magisk.apk 2>&1
 APP=/data/local/tmp/magisk.apk
 [ -f "$APP" ] || APP=/data/adb/magisk.apk
+# /data/local/tmp is 0771 shell:shell, so system_server - which is who opens the
+# APK - cannot even reach a file inside it. That is the "Unable to open file:
+# /data/local/tmp/magisk.apk" every boot printed, and the label was only half of
+# it. The directory has to be traversable and the file readable.
+chmod 755 /data/local/tmp 2>/dev/null
 chmod 644 "$APP" 2>/dev/null
+ls -l "$APP" 2>&1
 # The copy inherits the label of the instance's own data dir (app_data_file
 # with the app's categories), and the package manager then refuses to read it:
 # "Unknown class fileSystem ... has no access to read file context
