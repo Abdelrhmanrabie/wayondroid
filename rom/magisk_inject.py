@@ -180,6 +180,18 @@ mkdir -p "$RAM" 2>/dev/null
 # bind, and the client - connect_daemon's retry loop, which has no timeout -
 # spun until `timeout` killed it. That is the rc=124 with no daemon left, and
 # it was never a policy or tmpfs problem.
+mkdir -p "$RAM/.magisk" 2>/dev/null
+# Magisk's own log from 12:36 says exactly where the magic mount dies:
+#   E: chmod '/debug_ramdisk/.magisk/worker/system/product/bin': Permission denied
+#   E: mount '/debug_ramdisk/magisk' '.../worker/system/product/bin/magisk': Permission denied
+# As root, with full capabilities. The one thing that explains a root process
+# being refused chmod and a bind mount inside its own directory is the
+# filesystem underneath, not the process: the extracted rootfs is a host
+# directory passed through, and it does not behave like a real kernel
+# filesystem for chmod and mount. A tmpfs does - the probe mounted one at
+# boot-complete and it worked - so the daemon gets a real one to work in.
+# Everything under .magisk is runtime state, rebuilt every boot anyway.
+run /system/bin/timeout 10 /system/bin/mount -t tmpfs -o mode=0700 tmpfs "$RAM/.magisk"
 mkdir -p "$RAM/.magisk/device" "$RAM/.magisk/worker" 2>/dev/null
 chmod 700 "$RAM/.magisk/device" "$RAM/.magisk/worker" 2>/dev/null
 for f in magisk magisk32 magisk64 magiskinit magiskboot magiskpolicy busybox stub.apk init-ld util_functions.sh; do

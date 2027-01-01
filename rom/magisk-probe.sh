@@ -21,6 +21,7 @@ run /system/bin/sh -c "cat /proc/self/attr/current 2>&1 ; echo ; cat /sys/fs/sel
 # inherits this file. Everything the daemon says about why it died lands here.
 rm -f /data/adb/magiskd.log
 run /system/bin/sh -c "ls -la /debug_ramdisk/.magisk /debug_ramdisk/.magisk/device 2>&1"
+run /system/bin/sh -c "grep debug_ramdisk /proc/mounts 2>&1 ; stat -c '%a %U %G %n' /debug_ramdisk /debug_ramdisk/.magisk 2>&1"
 run /system/bin/sh -c "MAGISK_DEBUG=1 /system/bin/timeout 8 $RAM/magisk --daemon >/data/adb/magiskd.log 2>&1 ; echo daemon-rc=$?"
 run /system/bin/sh -c "ls -la /debug_ramdisk/.magisk/device 2>&1"
 run /system/bin/sh -c "wc -c /data/adb/magiskd.log 2>&1 ; cat /data/adb/magiskd.log 2>/dev/null | head -60"
