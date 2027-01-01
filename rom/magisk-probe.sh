@@ -86,6 +86,13 @@ echo "--- magisk log tail"
 tail -40 /cache/magisk.log 2>&1
 echo "--- su still works"
 /debug_ramdisk/su -c id 2>&1
+echo "--- magisk settings"
+/debug_ramdisk/magisk --sqlite "select * from settings" 2>&1
+echo "--- zygisk files"
+ls -la /debug_ramdisk/.magisk/zygisk 2>&1 | head -5
+ls -la /data/adb/magisk.db 2>&1
+echo "--- zygote injection traces"
+grep -i zygisk /cache/magisk.log 2>/dev/null | tail -10
 PFD
 chmod 755 /data/adb/pfdprobe.sh 2>/dev/null
 run /system/bin/timeout 90 "$RAM/su" -c /data/adb/pfdprobe.sh
