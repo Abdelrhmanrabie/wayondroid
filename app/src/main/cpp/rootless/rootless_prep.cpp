@@ -88,7 +88,7 @@ void replace_once(std::string* text, const std::string& from, const std::string&
 // this guest, so none of those policies can ever be used: they become
 // encryption=None, and the properties region gets kmsg markers so the next
 // bundle names the exact command if something still blocks.
-std::string patch_init_rc_for_container(std::string text) {
+std::string patch_init_rc_for_container(std::string text, bool vulkan) {
     if (text.find("wayondroid: post-fs-data") != std::string::npos) return text;
     size_t at = 0;
     while ((at = text.find(" encryption=Require", at)) != std::string::npos)
@@ -115,7 +115,7 @@ std::string patch_init_rc_for_container(std::string text) {
     // Only set when the Vulkan capset is the one in use: with the GLES encoder
     // staged, SurfaceFlinger's GLES is gfxstream's own and already works.
     const char* backend_prop =
-        gpu_path::stage_gles_encoder(o.vulkan) ? "" : "    setprop debug.renderengine.backend gles\n";
+        gpu_path::stage_gles_encoder(vulkan) ? "" : "    setprop debug.renderengine.backend gles\n";
     replace_once(&text, "\n    load_persist_props\n",
                  "\n"
                  "    write /dev/kmsg \"wayondroid: before load_persist_props\"\n"
@@ -721,7 +721,7 @@ bool prepare_rootfs(const Layout& l, const PrepOptions& o, std::string* error) {
         const std::string hw_init = R + "/system/etc/init/hw/init.rc";
         const std::string note = l.logs + "/init-rc.txt";
         if (const auto text = read_file(hw_init)) {
-            const std::string patched = patch_init_rc_for_container(*text);
+            const std::string patched = patch_init_rc_for_container(*text, o.vulkan);
             const bool changed = patched != *text;
             const bool marked = text->find("wayondroid: post-fs-data") != std::string::npos;
             std::string why;
