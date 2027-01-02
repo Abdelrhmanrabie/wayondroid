@@ -191,11 +191,28 @@ section 3) or upstream work in the engine.
 
 ## 6. Other projects worth taking code or ideas from
 
-Compared so far: **none, honestly.** Everything above was derived from this
-tree, from Magisk's own source (v30.7, the Rust rewrite — `native/src/core/
-daemon.rs`, `bootstages.rs`, `magisk.rs`), and from the guest's logs. The
-following are worth reading before the next big step, in order of expected
-value:
+Compared so far: **MagiskOnWSA only, and it is a different design.** Everything
+above was otherwise derived from this tree, from Magisk's own source (v30.7, the
+Rust rewrite — `native/src/core/daemon.rs`, `bootstages.rs`, `magisk.rs`), and
+from the guest's logs.
+
+What MagiskOnWSA actually does (read 2 Jan 2027, `scripts/build.sh`): it
+repacks the WSA **initrd** with `magiskboot cpio` — moving `/init` to
+`/wsainit`, linking `/lspinit` to `/init`, adding `/magiskinit`, and shipping the
+payload as `overlay.d/sbin/magisk64.xz` with an `init.lsp.magisk.rc` that only
+runs a `post-fs-data.sh`. In other words **magiskinit is the init there**, which
+is Magisk's intended flow: magiskinit does pre-init mounts, sets up the tmp dir
+and hands over to the real init.
+
+That path is not available to us: a Waydroid `.vrom` has no initrd, the guest's
+init is `/system/bin/init` inside the system image, and the engine launches it
+directly. Replacing it with magiskinit would be a rewrite of the boot with a
+high chance of a guest that does not start, for a problem we have already
+solved by hand (daemon from init.rc, tmpfs tmp dir, `post-fs-data` stage called
+explicitly). **Conclusion: read it for how Magisk expects to be booted, take no
+code from it unless the base image changes to something with an initrd.**
+
+Still worth reading before the next big step, in order of expected value:
 
 1. **MagiskOnWSA / WSABuilds** (`LSPosed/MagiskOnWSA`) — the closest solved
    problem to ours: injecting Magisk into a *virtualised* Android image that has
