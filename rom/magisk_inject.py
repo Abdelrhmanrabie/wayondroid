@@ -264,6 +264,12 @@ case "$stage" in
     run /system/bin/timeout 15 "$RAM/magisk" --boot-complete
     rm -f /data/adb/.boot-attempt 2>/dev/null
     run /system/bin/timeout 5 "$RAM/magisk" -V
+    # The app install comes before the probe, not after it. boot.sh runs this
+    # whole stage under `timeout 90`, and the probe is a variable-length series
+    # of su scripts: anything slow in it used to eat the budget and the install
+    # never ran, which is exactly how the Magisk app kept disappearing between
+    # boots. The probe can lose a line; the install cannot lose its turn.
+    run /system/bin/sh "$M/install-app.sh"
     # The network is up by now, which is why the diagnostics are fetched here
     # rather than baked into the image. toybox's wget is tried first because
     # it carries TLS; busybox is the fallback. A failed fetch costs nothing.
@@ -279,7 +285,6 @@ case "$stage" in
     else
         say "probe: not fetched, the online checks are skipped this boot"
     fi
-    run /system/bin/sh "$M/install-app.sh"
     ;;
   zygote-restart)
     run /system/bin/timeout 10 "$RAM/magisk" --zygote-restart
