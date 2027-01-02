@@ -85,6 +85,8 @@ private:
     // long before any tail we could ask for later.
     bool start_logcat_capture();
     int64_t last_capture_ms_ = 0;
+    int64_t booted_ms_ = 0;
+    bool settled_captured_ = false;
     pid_t logcat_pid_ = -1;
     int64_t logcat_started_ms_ = 0;
 

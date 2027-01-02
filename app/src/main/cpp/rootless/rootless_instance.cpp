@@ -652,9 +652,19 @@ void Instance::poll() {
             phase_ = Phase::Up;
             if (state_ == State::Booting) state_ = State::Running;
             capture_guest_diagnostics("booted");
+            booted_ms_ = monotonic_ms();
+            settled_captured_ = false;
         } else if (monotonic_ms() - phase_since_ms_ > (int64_t)cfg_.boot_timeout_s * 1000) {
             fail("Android did not finish booting in " + std::to_string(cfg_.boot_timeout_s) + " s");
         }
+    }
+    // boot.sh's boot-complete stage runs on the same sys.boot_completed=1
+    // trigger as the guest's own boot_completed file, and its fetched probe
+    // writes /data/magisk-boot.log. One more capture after it has had time to
+    // finish puts the complete log into the bundle.
+    if (phase_ == Phase::Up && !settled_captured_ && booted_ms_ > 0 && monotonic_ms() - booted_ms_ > 15000) {
+        settled_captured_ = true;
+        capture_guest_diagnostics("booted, settled");
     }
 }
 
@@ -1004,6 +1014,25 @@ void Instance::capture_guest_diagnostics(const std::string& reason) {
         }
         write_file(layout_.logs + "/linkerconfig.txt", listing);
         status += "linkerconfig: see linkerconfig.txt\n";
+    }
+
+    // Magisk's own logs live inside the guest's filesystems, which are host
+    // directories here. logcat's last 800 lines are mostly Fence spam, so the
+    // probe's output (also written to /data/magisk-boot.log) is the only place
+    // the boot stages' full story survives; copy the tail into logs/ so the
+    // exported bundle carries it next to everything else.
+    {
+        const std::pair<std::string, const char*> gmagisk[] = {
+            {layout_.data + "/magisk-boot.log", "magisk-boot.log"},
+            {layout_.data + "/adb/magisk.log", "magisk.log"},
+            {layout_.data + "/adb/magiskd.log", "magiskd.log"},
+            {layout_.rootfs + "/cache/magisk.log", "magisk-cache.log"},
+            {layout_.data + "/cache/magisk.log", "magisk-data-cache.log"},
+        };
+        for (const auto& [src, dst] : gmagisk) {
+            const std::string text = tail_file(src, 3000, 512u * 1024u);
+            if (!text.empty()) write_file(layout_.logs + "/" + dst, text);
+        }
     }
 
     struct stat stream_st {};
