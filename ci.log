@@ -1,0 +1,1857 @@
+=== Android SDK and NDK ===
+yes: standard output: Broken pipe
+Android SDK ready at /home/runner/work/wayondroid/wayondroid/.android-sdk
+=== Build tools the GPU pieces need ===
+Selecting previously unselected package ninja-build.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 214915 files and directories currently installed.)
+Preparing to unpack .../ninja-build_1.13.2-1_amd64v3.deb ...
+Unpacking ninja-build (1.13.2-1) ...
+Setting up ninja-build (1.13.2-1) ...
+Processing triggers for man-db (2.13.1-1build1) ...
+Not building database; man-db/auto-update is not 'true'.
+
+Running kernel seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart hosted-compute-agent.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
+pipx 1.17.10 requires packaging>=26, but you have packaging 24.2 which is incompatible.
+mesa build modules: mako 1.3.9 packaging 24.2 pyyaml 6.0.2 setuptools 75.6.0
+info: downloading component rust-std
+=== GPU pieces ===
+==> cloning gfxstream @ main -> deps/gfxstream
+==> patch gfxstream: 01-android-host-build.patch
+==> patch gfxstream: 02-tawc-lookup-ahb.patch
+==> patch gfxstream: 03-android-ahb-import.patch
+==> patch gfxstream: 04-android-global-vk-commands.patch
+==> patch gfxstream: 05-r8-unorm-fallback.patch
+==> patch gfxstream: 06-name-each-step-of-the-host-renderer-build.patch
+==> patch gfxstream: 07-a-null-renderer-fails-instead-of-waiting.patch
+==> patch gfxstream: 08-name-the-missing-dispatch-entry-point.patch
+==> patch gfxstream: 09-fall-back-to-a-real-memory-type.patch
+==> patch gfxstream: 10-gles-transport-kumquat.patch
+==> patch gfxstream: 11-ring-blob-says-why.patch
+==> patch gfxstream: 12-shader-version-follows-the-api.patch
+The Meson build system
+Version: 1.5.1
+Source dir: /home/runner/work/wayondroid/wayondroid/deps/gfxstream
+Build dir: /home/runner/work/wayondroid/wayondroid/deps/gfxstream/build-android-aarch64
+Build type: cross build
+Project name: gfxstream
+Project version: 0.1.2
+C compiler for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang -I/home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/include-shims (clang 18.0.3 "Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)")
+C linker for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang -I/home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/include-shims ld.lld 18.0.3
+C++ compiler for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++ -I/home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/include-shims (clang 18.0.3 "Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)")
+C++ linker for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++ -I/home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/include-shims ld.lld 18.0.3
+C compiler for the build machine: cc (gcc 15.2.0 "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0")
+C linker for the build machine: cc ld.bfd 2.46
+C++ compiler for the build machine: c++ (gcc 15.2.0 "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0")
+C++ linker for the build machine: c++ ld.bfd 2.46
+Build machine cpu family: x86_64
+Build machine cpu: x86_64
+Host machine cpu family: aarch64
+Host machine cpu: aarch64
+Target machine cpu family: aarch64
+Target machine cpu: aarch64
+Program python3 found: YES (/usr/bin/python3)
+Run-time dependency threads found: YES
+Has header "renderdoc_app.h" : NO 
+Has header "glm/glm.hpp" : NO 
+Has header "linux/udmabuf.h" : YES 
+WARNING: Build target host_iostream has no sources. This was never supposed to be allowed but did because of a bug, support will be removed in a future release of Meson
+WARNING: Build target host_snapshot has no sources. This was never supposed to be allowed but did because of a bug, support will be removed in a future release of Meson
+Found pkg-config: YES (/usr/bin/pkg-config) 2.5.1
+Build targets in project: 28
+
+gfxstream 0.1.2
+
+  Configuration
+    c_args         : 
+    cpp_args       : 
+    buildtype      : release
+    log-level      : error
+    gles           : true
+    vulkan         : true
+    composer       : true
+
+  User defined options
+    Cross files    : /home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/cross.txt
+    buildtype      : release
+    default_library: shared
+    decoders       : gles,vulkan,composer
+    gfxstream-build: host
+
+Found ninja-1.13.2 at /usr/local/bin/ninja
+ninja: Entering directory `/home/runner/work/wayondroid/wayondroid/deps/gfxstream/build-android-aarch64'
+[1/215] Compiling C++ object common/base/libcommon_base.a.p/CpuTime.cpp.o
+[2/215] Compiling C++ object common/base/libcommon_base.a.p/FileUtils.cpp.o
+[3/215] Compiling C++ object common/logging/liblib_common_logging.a.p/logging.cpp.o
+[4/215] Compiling C++ object common/base/libcommon_base.a.p/StringFormat.cpp.o
+[5/215] Compiling C++ object common/base/libcommon_base.a.p/MessageChannel.cpp.o
+[6/215] Compiling C++ object common/base/libcommon_base.a.p/AlignedBuf.cpp.o
+[7/215] Compiling C++ object common/base/libcommon_base.a.p/Tracing.cpp.o
+[8/215] Compiling C++ object common/base/libcommon_base.a.p/UdmabufCreator_linux.cpp.o
+[9/215] Compiling C++ object common/base/libcommon_base.a.p/PathUtils.cpp.o
+[10/215] Compiling C++ object common/base/libcommon_base.a.p/System.cpp.o
+[11/215] Compiling C++ object common/base/libcommon_base.a.p/SharedMemory_posix.cpp.o
+[12/215] Compiling C++ object common/etc/libetc.a.p/etc.cpp.o
+[13/215] Compiling C++ object common/base/libcommon_base.a.p/Thread_pthread.cpp.o
+[14/215] Compiling C++ object common/utils/libcommon_utils.a.p/strings.cpp.o
+[15/215] Compiling C++ object host/tracing/libhost_tracing.a.p/tracing.cpp.o
+[16/215] Compiling C++ object host/decoder_common/libhost_decoder_common.a.p/ChecksumCalculator.cpp.o
+[17/215] Compiling C++ object host/library/libhost_library.a.p/shared_library.cpp.o
+[18/215] Compiling C++ object host/decoder_common/libhost_decoder_common.a.p/ChecksumCalculatorThreadInfo.cpp.o
+[19/215] Compiling C++ object host/features/libhost_features.a.p/features.cpp.o
+[20/215] Compiling C++ object host/address_space/libhost_address_space.a.p/ring_buffer.cpp.o
+[21/215] Compiling C++ object host/decoder_common/libhost_decoder_common.a.p/glUtils.cpp.o
+[22/215] Compiling C++ object host/common/libhost_common.a.p/display_operations.cpp.o
+[23/215] Compiling C++ object host/common/libhost_common.a.p/address_space_operations.cpp.o
+[24/215] Compiling C++ object host/common/libhost_common.a.p/dma_device.cpp.o
+[25/215] Compiling C++ object host/address_space/libhost_address_space.a.p/address_space_graphics.cpp.o
+[26/215] Compiling C++ object host/address_space/libhost_address_space.a.p/sub_allocator.cpp.o
+In file included from ../host/address_space/sub_allocator.cpp:21:
+../host/address_space/include/gfxstream/host/address_space.h:483:13: warning: unused function 'address_space_allocator_destroy' [-Wunused-function]
+  483 | static void address_space_allocator_destroy(
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1 warning generated.
+[27/215] Compiling C++ object host/address_space/libhost_address_space.a.p/address_space_device.cpp.o
+[28/215] Compiling C++ object host/common/libhost_common.a.p/guest_operations.cpp.o
+[29/215] Compiling C++ object host/common/libhost_common.a.p/graphics_driver_lock.cpp.o
+[30/215] Compiling C++ object host/common/libhost_common.a.p/renderer_operations.cpp.o
+[31/215] Compiling C++ object host/common/libhost_common.a.p/file_stream.cpp.o
+[32/215] Compiling C++ object host/common/libhost_common.a.p/sync_device.cpp.o
+[33/215] Compiling C++ object host/common/libhost_common.a.p/vm_operations.cpp.o
+[34/215] Compiling C++ object host/common/libhost_common.a.p/display_surface.cpp.o
+[35/215] Compiling C++ object host/common/libhost_common.a.p/window_operations.cpp.o
+[36/215] Compiling C++ object host/common/libhost_common.a.p/display_surface_user.cpp.o
+[37/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/rgtc.cpp.o
+[38/215] Compiling C++ object host/common/libhost_common.a.p/stream_utils.cpp.o
+[39/215] Compiling C++ object host/common/libhost_common.a.p/mem_stream.cpp.o
+In file included from ../host/common/mem_stream.cpp:15:
+../host/common/include/gfxstream/host/mem_stream.h:57:11: warning: private field 'mPb' is not used [-Wunused-private-field]
+   57 |     void* mPb = nullptr;
+      |           ^
+1 warning generated.
+[40/215] Compiling C++ object host/compressed_textures/libhost_compressed_textures.a.p/astc_cpu_decompressor_noop.cpp.o
+[41/215] Compiling C++ object host/common/libhost_common.a.p/external_object_manager.cpp.o
+[42/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/framebuffer_data.cpp.o
+[43/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gl_background_loader.cpp.o
+[44/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gles_buffer.cpp.o
+[45/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gles_pointer.cpp.o
+[46/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gl_utils.cpp.o
+[47/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/named_object.cpp.o
+[48/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/palette_texture.cpp.o
+[49/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gles_validate.cpp.o
+[50/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/object_data.cpp.o
+[51/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/range_manip.cpp.o
+[52/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/scoped_gl_state.cpp.o
+[53/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/saveable_texture.cpp.o
+[54/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gl_dispatch.cpp.o
+[55/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/share_group.cpp.o
+[56/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/object_name_space.cpp.o
+[57/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/gles_context.cpp.o
+[58/215] Compiling C++ object host/gl/glestranslator/gles_cm/libglescm_translator.a.p/gles_cm_utils.cpp.o
+[59/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/texture_data.cpp.o
+[60/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/angle_shader_parser.cpp.o
+[61/215] Compiling C++ object host/gl/glestranslator/common/libgl_common.a.p/texture_utils.cpp.o
+[62/215] Compiling C++ object host/gl/glestranslator/gles_cm/libglescm_translator.a.p/core_profile_engine.cpp.o
+[63/215] Compiling C++ object host/gl/glestranslator/gles_cm/libglescm_translator.a.p/gles_cm_validate.cpp.o
+[64/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/gles_v2_context.cpp.o
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_context.cpp:17:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:69:10: warning: 'setupArraysPointers' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:281:18: note: overridden virtual function is here
+  281 |     virtual void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_context.cpp:17:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:133:18: warning: 'postLoadRestoreCtx' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  133 |     virtual void postLoadRestoreCtx();
+      |                  ^
+../host/gl/glestranslator/common/include/common/gles_context.h:530:18: note: overridden virtual function is here
+  530 |     virtual void postLoadRestoreCtx();
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_context.cpp:17:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:134:10: warning: 'needConvert' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  134 |     bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:538:18: note: overridden virtual function is here
+  538 |     virtual bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_context.cpp:17:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:139:10: warning: 'initExtensionString' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  139 |     void initExtensionString();
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:544:18: note: overridden virtual function is here
+  544 |     virtual void initExtensionString() =0;
+      |                  ^
+4 warnings generated.
+[65/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/gles_v2_validate.cpp.o
+[66/215] Compiling C++ object host/gl/glestranslator/gles_cm/libglescm_translator.a.p/gles_cm_context.cpp.o
+[67/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/shader_validator.cpp.o
+[68/215] Compiling C++ object host/gl/glestranslator/gles_cm/libglescm_translator.a.p/gles_cm_imp.cpp.o
+[69/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/shader_parser.cpp.o
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:69:10: warning: 'setupArraysPointers' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:281:18: note: overridden virtual function is here
+  281 |     virtual void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:133:18: warning: 'postLoadRestoreCtx' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  133 |     virtual void postLoadRestoreCtx();
+      |                  ^
+../host/gl/glestranslator/common/include/common/gles_context.h:530:18: note: overridden virtual function is here
+  530 |     virtual void postLoadRestoreCtx();
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:134:10: warning: 'needConvert' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  134 |     bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:538:18: note: overridden virtual function is here
+  538 |     virtual bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:139:10: warning: 'initExtensionString' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  139 |     void initExtensionString();
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:544:18: note: overridden virtual function is here
+  544 |     virtual void initExtensionString() =0;
+      |                  ^
+4 warnings generated.
+[70/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/sampler_data.cpp.o
+[71/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/program_data.cpp.o
+In file included from ../host/gl/glestranslator/gles_v2/program_data.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/program_data.h:19:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:69:10: warning: 'setupArraysPointers' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:281:18: note: overridden virtual function is here
+  281 |     virtual void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/program_data.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/program_data.h:19:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:133:18: warning: 'postLoadRestoreCtx' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  133 |     virtual void postLoadRestoreCtx();
+      |                  ^
+../host/gl/glestranslator/common/include/common/gles_context.h:530:18: note: overridden virtual function is here
+  530 |     virtual void postLoadRestoreCtx();
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/program_data.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/program_data.h:19:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:134:10: warning: 'needConvert' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  134 |     bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:538:18: note: overridden virtual function is here
+  538 |     virtual bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/program_data.cpp:17:
+In file included from ../host/gl/glestranslator/gles_v2/program_data.h:19:
+In file included from ../host/gl/glestranslator/gles_v2/shader_parser.h:22:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:139:10: warning: 'initExtensionString' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  139 |     void initExtensionString();
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:544:18: note: overridden virtual function is here
+  544 |     virtual void initExtensionString() =0;
+      |                  ^
+4 warnings generated.
+[72/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/transform_feedback_data.cpp.o
+[73/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/client_api_exts.cpp.o
+[74/215] Compiling C++ object host/gl/glestranslator/gles_v2/libglesv2_translator.a.p/gles_v2_imp.cpp.o
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_imp.cpp:35:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:69:10: warning: 'setupArraysPointers' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:281:18: note: overridden virtual function is here
+  281 |     virtual void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_imp.cpp:35:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:133:18: warning: 'postLoadRestoreCtx' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  133 |     virtual void postLoadRestoreCtx();
+      |                  ^
+../host/gl/glestranslator/common/include/common/gles_context.h:530:18: note: overridden virtual function is here
+  530 |     virtual void postLoadRestoreCtx();
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_imp.cpp:35:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:134:10: warning: 'needConvert' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  134 |     bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id);
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:538:18: note: overridden virtual function is here
+  538 |     virtual bool needConvert(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct,GLESpointer* p,GLenum array_id) = 0;
+      |                  ^
+In file included from ../host/gl/glestranslator/gles_v2/gles_v2_imp.cpp:35:
+../host/gl/glestranslator/gles_v2/gles_v2_context.h:139:10: warning: 'initExtensionString' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  139 |     void initExtensionString();
+      |          ^
+../host/gl/glestranslator/common/include/common/gles_context.h:544:18: note: overridden virtual function is here
+  544 |     virtual void initExtensionString() =0;
+      |                  ^
+4 warnings generated.
+[75/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_config.cpp.o
+[76/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_context.cpp.o
+[77/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_pbuffer_surface.cpp.o
+[78/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_thread_info.cpp.o
+[79/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_validate.cpp.o
+[80/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_global_info.cpp.o
+[81/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_imp.cpp.o
+[82/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_display.cpp.o
+[83/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/EGLDispatch.cpp.o
+[84/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/gles1_stubbed_in_translator_namespace.cpp.o
+[85/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_surface.cpp.o
+[86/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/gles2_stubbed_in_translator_namespace.cpp.o
+[87/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_window_surface.cpp.o
+[88/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/GLESv1Dispatch.cpp.o
+[89/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/GLESv2Dispatch.cpp.o
+[90/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/OpenGLDispatchLoader.cpp.o
+[91/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/shader_cache.cpp.o
+[92/215] Compiling C++ object host/gl/gles1_dec/libgles1_dec.a.p/gles1_server_context.cpp.o
+[93/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/thread_info.cpp.o
+[94/215] Compiling C++ object host/gl/OpenGLESDispatch/libgl_openglesdispatch.a.p/StaticDispatch.cpp.o
+[95/215] Compiling C++ object host/gl/glestranslator/egl/libegl_translator.a.p/egl_os_api_egl.cpp.o
+[96/215] Compiling C++ object host/gl/gles2_dec/libgles2_dec.a.p/gles2_server_context.cpp.o
+[97/215] Compiling C++ object host/gl/glsnapshot/libgl_snapshot.a.p/gl_snapshot.cpp.o
+[98/215] Compiling C++ object host/gl/libgl_server.a.p/buffer_gl.cpp.o
+[99/215] Compiling C++ object host/gl/gles1_dec/libgles1_dec.a.p/gles_v1_decoder.cpp.o
+[100/215] Compiling C++ object host/gl/gles2_dec/libgles2_dec.a.p/gles_v2_decoder.cpp.o
+[101/215] Compiling C++ object host/gl/libgl_server.a.p/debug_gl.cpp.o
+[102/215] Compiling C++ object host/gl/gles1_dec/libgles1_dec.a.p/gles1_dec.cpp.o
+[103/215] Compiling C++ object host/gl/libgl_server.a.p/compositor_gl.cpp.o
+[104/215] Compiling C++ object host/gl/libgl_server.a.p/display_gl.cpp.o
+[105/215] Compiling C++ object host/gl/libgl_server.a.p/display_surface_gl.cpp.o
+[106/215] Compiling C++ object host/gl/libgl_server.a.p/emulated_egl_config.cpp.o
+[107/215] Compiling C++ object host/gl/libgl_server.a.p/emulated_egl_image.cpp.o
+[108/215] Compiling C++ object host/gl/libgl_server.a.p/emulated_egl_context.cpp.o
+[109/215] Compiling C++ object host/gl/libgl_server.a.p/color_buffer_gl.cpp.o
+[110/215] Compiling C++ object host/gl/libgl_server.a.p/emulated_egl_fence_sync.cpp.o
+[111/215] Compiling C++ object host/gl/libgl_server.a.p/pixel_read_formats.cpp.o
+[112/215] Compiling C++ object host/gl/libgl_server.a.p/emulated_egl_window_surface.cpp.o
+[113/215] Compiling C++ object host/gl/libgl_server.a.p/gles_version_detector.cpp.o
+[114/215] Compiling C++ object host/gl/libgl_server.a.p/readback_worker_gl.cpp.o
+[115/215] Compiling C++ object host/gl/libgl_server.a.p/emulation_gl.cpp.o
+[116/215] Compiling C++ object host/gl/libgl_server.a.p/texture_draw.cpp.o
+[117/215] Compiling C++ object host/gl/libgl_server.a.p/render_thread_info_gl.cpp.o
+In file included from ../host/gl/render_thread_info_gl.cpp:19:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[118/215] Compiling C++ object host/gl/libgl_server.a.p/texture_resize.cpp.o
+[119/215] Compiling C++ object host/gl/libgl_server.a.p/yuv_converter.cpp.o
+[120/215] Compiling C++ object host/gl/gles2_dec/libgles2_dec.a.p/gles2_dec.cpp.o
+[121/215] Compiling C++ object host/vulkan/cereal/libcereal.a.p/common_goldfish_vk_extension_structs.cpp.o
+[122/215] Compiling C++ object host/vulkan/cereal/libcereal.a.p/common_goldfish_vk_dispatch.cpp.o
+[123/215] Compiling C++ object host/vulkan/cereal/libcereal.a.p/common_goldfish_vk_transform.cpp.o
+[124/215] Compiling C++ object host/vulkan/cereal/libcereal.a.p/common_goldfish_vk_deepcopy.cpp.o
+[125/215] Compiling C++ object host/vulkan/emulated_textures/libemulated_textures.a.p/astc_texture.cpp.o
+[126/215] Compiling C++ object host/vulkan/cereal/libcereal.a.p/common_goldfish_vk_reserved_marshaling.cpp.o
+[127/215] Compiling C++ object host/vulkan/emulated_textures/libemulated_textures.a.p/compressed_image_info.cpp.o
+[128/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/borrowed_image_vk.cpp.o
+[129/215] Compiling C++ object host/vulkan/emulated_textures/libemulated_textures.a.p/gpu_decompression_pipeline.cpp.o
+[130/215] Compiling C++ object host/vulkan/cereal/libcereal.a.p/common_goldfish_vk_marshaling.cpp.o
+[131/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/buffer_vk.cpp.o
+[132/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/color_buffer_vk.cpp.o
+[133/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/dependency_graph.cpp.o
+[134/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/device_lost_helper.cpp.o
+[135/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/device_op_tracker.cpp.o
+[136/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/display_surface_vk.cpp.o
+[137/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/external_memory.cpp.o
+[138/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/debug_utils_helper.cpp.o
+[139/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/post_worker_vk.cpp.o
+[140/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/render_thread_info_vk.cpp.o
+[141/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/compositor_vk.cpp.o
+[142/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/display_vk.cpp.o
+[143/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/swap_chain_state_vk.cpp.o
+[144/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_emulated_physical_device_memory.cpp.o
+[145/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_emulated_physical_device_queue.cpp.o
+[146/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_android_native_buffer_operations.cpp.o
+[147/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_decoder_snapshot.cpp.o
+[148/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_format_support.cpp.o
+[149/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_common_operations.cpp.o
+[150/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_format_utils.cpp.o
+[151/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_decoder_snapshot_utils.cpp.o
+[152/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_utils.cpp.o
+[153/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_reconstruction.cpp.o
+[154/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vulkan_dispatch.cpp.o
+[155/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_decoder.cpp.o
+[156/215] Compiling C++ object host/renderControl_dec/libcomposer.a.p/renderControl_server_context.cpp.o
+[157/215] Linking static target common/logging/liblib_common_logging.a
+[158/215] Linking static target common/base/libcommon_base.a
+[159/215] Linking static target common/etc/libetc.a
+[160/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vulkan_stream.cpp.o
+[161/215] Linking static target common/utils/libcommon_utils.a
+[162/215] Linking static target host/features/libhost_features.a
+[163/215] Linking static target host/iostream/libhost_iostream.a
+[164/215] Linking static target host/library/libhost_library.a
+[165/215] Linking static target host/tracing/libhost_tracing.a
+[166/215] Linking static target host/decoder_common/libhost_decoder_common.a
+[167/215] Linking static target host/snapshot/libhost_snapshot.a
+[168/215] Linking static target host/address_space/libhost_address_space.a
+[169/215] Linking static target host/compressed_textures/libhost_compressed_textures.a
+[170/215] Linking static target host/common/libhost_common.a
+[171/215] Linking static target host/gl/glestranslator/common/libgl_common.a
+[172/215] Linking static target host/gl/glestranslator/gles_cm/libglescm_translator.a
+[173/215] Linking static target host/gl/glestranslator/gles_v2/libglesv2_translator.a
+[174/215] Linking static target host/gl/glestranslator/egl/libegl_translator.a
+[175/215] Linking static target host/gl/OpenGLESDispatch/libgl_openglesdispatch.a
+[176/215] Linking static target host/gl/glsnapshot/libgl_snapshot.a
+[177/215] Linking static target host/gl/gles2_dec/libgles2_dec.a
+[178/215] Linking static target host/gl/gles1_dec/libgles1_dec.a
+[179/215] Linking static target host/gl/libgl_server.a
+[180/215] Linking static target host/vulkan/cereal/libcereal.a
+[181/215] Linking static target host/vulkan/emulated_textures/libemulated_textures.a
+[182/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vulkan_handle_mapping.cpp.o
+[183/215] Compiling C++ object host/libgfxstream_backend.so.p/channel_stream.cpp.o
+In file included from ../host/channel_stream.cpp:14:
+In file included from ../host/channel_stream.h:17:
+In file included from ../host/render_channel_impl.h:18:
+In file included from ../host/renderer_impl.h:23:
+In file included from ../host/render_window.h:24:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[184/215] Compiling C++ object host/renderControl_dec/libcomposer.a.p/renderControl_dec.cpp.o
+[185/215] Linking static target host/renderControl_dec/libcomposer.a
+[186/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vulkan_boxed_handles.cpp.o
+[187/215] Compiling C++ object host/libgfxstream_backend.so.p/hwc2.cpp.o
+[188/215] Compiling C++ object host/libgfxstream_backend.so.p/buffer.cpp.o
+[189/215] Compiling C++ object host/libgfxstream_backend.so.p/read_buffer.cpp.o
+[190/215] Compiling C++ object host/libgfxstream_backend.so.p/color_buffer.cpp.o
+In file included from ../host/color_buffer.cpp:20:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[191/215] Compiling C++ object host/libgfxstream_backend.so.p/render_api.cpp.o
+In file included from ../host/render_api.cpp:16:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[192/215] Compiling C++ object host/libgfxstream_backend.so.p/post_worker.cpp.o
+In file included from ../host/post_worker.cpp:23:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[193/215] Compiling C++ object host/libgfxstream_backend.so.p/render_channel_impl.cpp.o
+In file included from ../host/render_channel_impl.cpp:14:
+In file included from ../host/render_channel_impl.h:18:
+In file included from ../host/renderer_impl.h:23:
+In file included from ../host/render_window.h:24:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[194/215] Compiling C++ object host/libgfxstream_backend.so.p/renderer_impl.cpp.o
+In file included from ../host/renderer_impl.cpp:14:
+In file included from ../host/renderer_impl.h:23:
+In file included from ../host/render_window.h:24:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[195/215] Compiling C++ object host/libgfxstream_backend.so.p/render_lib_impl.cpp.o
+In file included from ../host/render_lib_impl.cpp:16:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[196/215] Compiling C++ object host/libgfxstream_backend.so.p/render_thread_info.cpp.o
+In file included from ../host/render_thread_info.cpp:20:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[197/215] Compiling C++ object host/libgfxstream_backend.so.p/ring_stream.cpp.o
+[198/215] Compiling C++ object host/libgfxstream_backend.so.p/render_window.cpp.o
+In file included from ../host/render_window.cpp:15:
+In file included from ../host/render_window.h:24:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[199/215] Compiling C++ object host/libgfxstream_backend.so.p/render_thread.cpp.o
+In file included from ../host/render_thread.cpp:26:
+In file included from ../host/channel_stream.h:17:
+In file included from ../host/render_channel_impl.h:18:
+In file included from ../host/renderer_impl.h:23:
+In file included from ../host/render_window.h:24:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[200/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_context.cpp.o
+[201/215] Compiling C++ object host/libgfxstream_backend.so.p/sync_thread.cpp.o
+[202/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_pipe.cpp.o
+[203/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_ring_blob.cpp.o
+In file included from ../host/virtio_gpu_ring_blob.cpp:15:
+../host/virtio_gpu_ring_blob.h:78:20: warning: private field 'mId' is not used [-Wunused-private-field]
+   78 |     const uint64_t mId;
+      |                    ^
+../host/virtio_gpu_ring_blob.h:80:20: warning: private field 'mAlignment' is not used [-Wunused-private-field]
+   80 |     const uint64_t mAlignment;
+      |                    ^
+2 warnings generated.
+[204/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_resource.cpp.o
+In file included from ../host/virtio_gpu_resource.cpp:19:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[205/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_gfxstream_renderer.cpp.o
+In file included from ../host/virtio_gpu_gfxstream_renderer.cpp:25:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[206/215] Compiling C++ object host/libgfxstream_backend.so.p/vsync_thread.cpp.o
+[207/215] Compiling C++ object host/libgfxstream_backend.so.p/frame_buffer.cpp.o
+In file included from ../host/frame_buffer.cpp:17:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[208/215] Compiling C++ object host/libgfxstream_backend.so.p/native_sub_window_android.cpp.o
+[209/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_frontend.cpp.o
+In file included from ../host/virtio_gpu_frontend.cpp:28:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[210/215] Compiling C++ object host/libgfxstream_backend.so.p/virtio_gpu_timelines.cpp.o
+[211/215] Compiling C++ object host/libgfxstream_backend.so.p/post_worker_gl.cpp.o
+In file included from ../host/post_worker_gl.cpp:18:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[212/215] Compiling C++ object host/libgfxstream_backend.so.p/render_control.cpp.o
+In file included from ../host/render_control.cpp:26:
+In file included from ../host/frame_buffer.h:47:
+../host/include/render-utils/render_api.h:41:1: warning: 'initLibrary' has C-linkage specified, but returns incomplete type 'gfxstream::RenderLibPtr' (aka 'unique_ptr<RenderLib>') which could be incompatible with C [-Wreturn-type-c-linkage]
+   41 | LIST_RENDER_API_FUNCTIONS(RENDER_API_DECLARE)
+      | ^
+../host/include/render-utils/render_api_functions.h:23:65: note: expanded from macro 'LIST_RENDER_API_FUNCTIONS'
+   23 | #define LIST_RENDER_API_FUNCTIONS(X) X(gfxstream::RenderLibPtr, initLibrary, (), ())
+      |                                                                 ^
+1 warning generated.
+[213/215] Compiling C++ object host/vulkan/liblib_vulkan_server.a.p/vk_decoder_global_state.cpp.o
+[214/215] Linking static target host/vulkan/liblib_vulkan_server.a
+[215/215] Linking target host/libgfxstream_backend.so
+==> [aarch64] link guard: inspecting /home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/libgfxstream_backend.so
+==> [aarch64] link guard: using /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm
+==> [aarch64] link guard: no undefined gfxstream symbols
+==> [aarch64] WARNING: the backend does not define: stream_renderer_create_blob
+==> [aarch64] built libgfxstream_backend.so:
+-rwxr-xr-x 1 runner runner 8741768 Jan  2 15:20 /home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/libgfxstream_backend.so
+/home/runner/work/wayondroid/wayondroid/build/gfxstream-android-aarch64/libgfxstream_backend.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, for Android 28, built by NDK r27c (12479018), not stripped
+==> [aarch64] staged jniLibs:
+-rwxr-xr-x 1 runner runner 1794776 Jan  2 15:20 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+-rwxr-xr-x 1 runner runner 8741768 Jan  2 15:20 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libgfxstream_backend.so
+==> cloning mesa @ mesa-25.3.6 -> deps/mesa
+warning: refs/tags/mesa-25.3.6 716a241ad21e8ef43663b958c1aa913802f27de1 is not a commit!
+Note: switching to '06f9e28304d5d3f109c33535c1c25b9df5769af2'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+==> patch mesa: 01-add-cargo-toml.patch
+==> patch mesa: 02-meson-external-kumquat-ffi.patch
+==> patch mesa: 03-kumquat-socket-env-override.patch
+==> patch mesa: 04-android-guest-ahb.patch
+==> patch mesa: 05-optimal-image-device-local.patch
+==> patch mesa: 06-anativewindow-android13.patch
+==> patch mesa: 07-ring-size-when-the-capset-has-none.patch
+    Updating crates.io index
+     Locking 21 packages to highest compatible versions
+ Downloading crates ...
+  Downloaded thiserror-impl v2.0.32
+  Downloaded thiserror v2.0.32
+  Downloaded syn v3.0.15
+   Compiling thiserror v2.0.32
+   Compiling syn v3.0.15
+   Compiling thiserror-impl v2.0.32
+   Compiling remain v0.2.16
+   Compiling mesa3d_util v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/mesa/src/util/rust)
+   Compiling mesa3d_protocols v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/mesa/src/virtio/protocols)
+   Compiling virtgpu_kumquat v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/mesa/src/virtio/virtgpu_kumquat)
+   Compiling virtgpu_kumquat_ffi v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/mesa/src/virtio/virtgpu_kumquat_ffi)
+    Finished `release` profile [optimized] target(s) in 8.42s
+ninja: Entering directory `/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/build'
+[0/1] Regenerating build files.
+The Meson build system
+Version: 1.5.1
+Source dir: /home/runner/work/wayondroid/wayondroid/deps/mesa
+Build dir: /home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/build
+Build type: cross build
+Project name: mesa
+Project version: 25.3.6
+C compiler for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang -I/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/include-shims (clang 18.0.3 "Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)")
+C linker for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang -I/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/include-shims ld.lld 18.0.3
+C++ compiler for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++ -I/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/include-shims (clang 18.0.3 "Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)")
+C++ linker for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++ -I/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/include-shims ld.lld 18.0.3
+C compiler for the build machine: cc (gcc 15.2.0 "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0")
+C linker for the build machine: cc ld.bfd 2.46
+C++ compiler for the build machine: c++ (gcc 15.2.0 "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0")
+C++ linker for the build machine: c++ ld.bfd 2.46
+Build machine cpu family: x86_64
+Build machine cpu: x86_64
+Host machine cpu family: aarch64
+Host machine cpu: aarch64
+Target machine cpu family: aarch64
+Target machine cpu: aarch64
+Checking for size of "void*" : 8 
+../../../deps/mesa/meson.build:540: WARNING: cannot auto-detect -mtls-dialect when cross-compiling, using compiler default
+Dependency libglvnd skipped: feature glvnd disabled
+Program glslangValidator found: NO
+Dependency libva skipped: feature gallium-va disabled
+Program python3 found: YES 3.14.4 3.14.4 (/usr/bin/python3)
+Fetching value of define "ETIME" : 62 (cached)
+Compiler for C supports arguments -gsplit-dwarf: YES (cached)
+Compiler for C supports link arguments -Wl,--gdb-index: YES (cached)
+Checking for function "bswap32" : YES (cached)
+Checking for function "bswap64" : YES (cached)
+Checking for function "clz" : YES (cached)
+Checking for function "clzll" : YES (cached)
+Checking for function "ctz" : YES (cached)
+Checking for function "expect" : YES (cached)
+Checking for function "ffs" : YES (cached)
+Checking for function "ffsll" : YES (cached)
+Checking for function "popcount" : YES (cached)
+Checking for function "popcountll" : YES (cached)
+Checking for function "unreachable" : YES (cached)
+Checking for function "types_compatible_p" : YES (cached)
+Checking for function "__builtin_add_overflow" : YES (cached)
+Checking for function "__builtin_add_overflow_p" : NO (cached)
+Checking for function "__builtin_sub_overflow_p" : NO (cached)
+Compiler for C supports function attribute const: YES (cached)
+Compiler for C supports function attribute flatten: YES (cached)
+Compiler for C supports function attribute malloc: YES (cached)
+Compiler for C supports function attribute pure: YES (cached)
+Compiler for C supports function attribute unused: YES (cached)
+Compiler for C supports function attribute warn_unused_result: YES (cached)
+Compiler for C supports function attribute weak: YES (cached)
+Compiler for C supports function attribute format: YES (cached)
+Compiler for C supports function attribute packed: YES (cached)
+Compiler for C supports function attribute returns_nonnull: YES (cached)
+Compiler for C supports function attribute alias: YES (cached)
+Compiler for C supports function attribute noreturn: YES (cached)
+Compiler for C supports function attribute optimize: NO (cached)
+Compiler for C supports function attribute cold: YES (cached)
+Compiler for C supports function attribute visibility:hidden: YES (cached)
+Checking if "__uint128_t" compiles: YES (cached)
+Checking for function "reallocarray" : YES (cached)
+Checking for function "fmemopen" : YES (cached)
+Checking if "gc-sections" : links: YES (cached)
+Compiler for C supports arguments -Werror=implicit-function-declaration: YES (cached)
+Compiler for C supports arguments -Werror=missing-prototypes: YES (cached)
+Compiler for C supports arguments -Werror=return-type: YES (cached)
+Compiler for C supports arguments -Werror=empty-body: YES (cached)
+Compiler for C supports arguments -Werror=incompatible-pointer-types: YES (cached)
+Compiler for C supports arguments -Werror=int-conversion: YES (cached)
+Compiler for C supports arguments -Wimplicit-fallthrough: YES (cached)
+Compiler for C supports arguments -Wmisleading-indentation: YES (cached)
+Compiler for C supports arguments -Wno-error=maybe-uninitialized: NO (cached)
+Compiler for C supports arguments -Wno-missing-field-initializers: YES (cached)
+Compiler for C supports arguments -Wno-format-truncation: YES (cached)
+Compiler for C supports arguments -Wno-nonnull-compare: NO (cached)
+Compiler for C supports arguments -fno-math-errno: YES (cached)
+Compiler for C supports arguments -fno-trapping-math: YES (cached)
+Compiler for C supports arguments -Qunused-arguments: YES (cached)
+Compiler for C supports arguments -fno-common: YES (cached)
+Compiler for C supports arguments -Wno-unknown-pragmas: YES (cached)
+Compiler for C supports arguments -Wno-microsoft-enum-value: YES (cached)
+Compiler for C supports arguments -Wno-unused-function: YES (cached)
+Compiler for C supports arguments -Werror=format: YES (cached)
+Compiler for C supports arguments -Wformat-security: YES (cached)
+Compiler for C supports arguments -Werror=thread-safety: YES (cached)
+Compiler for C supports arguments -ffunction-sections: YES (cached)
+Compiler for C supports arguments -fdata-sections: YES (cached)
+Compiler for C supports arguments -Wno-unused-variable: YES (cached)
+Compiler for C supports arguments -Wno-unused-but-set-variable: YES (cached)
+Compiler for C supports arguments /wd4189: NO (cached)
+Compiler for C++ supports arguments -Werror=return-type: YES (cached)
+Compiler for C++ supports arguments -Werror=empty-body: YES (cached)
+Compiler for C++ supports arguments -Wmisleading-indentation: YES (cached)
+Compiler for C++ supports arguments -Wno-error=maybe-uninitialized: NO (cached)
+Compiler for C++ supports arguments -Wno-non-virtual-dtor: YES (cached)
+Compiler for C++ supports arguments -Wno-missing-field-initializers: YES (cached)
+Compiler for C++ supports arguments -Wno-format-truncation: YES (cached)
+Compiler for C++ supports arguments -fno-math-errno: YES (cached)
+Compiler for C++ supports arguments -fno-trapping-math: YES (cached)
+Compiler for C++ supports arguments -Qunused-arguments: YES (cached)
+Compiler for C++ supports arguments -flifetime-dse=1: NO (cached)
+Compiler for C++ supports arguments -Wno-unknown-pragmas: YES (cached)
+Compiler for C++ supports arguments -Wno-microsoft-enum-value: YES (cached)
+Compiler for C++ supports arguments -Werror=format: YES (cached)
+Compiler for C++ supports arguments -Wformat-security: YES (cached)
+Compiler for C++ supports arguments -ffunction-sections: YES (cached)
+Compiler for C++ supports arguments -fdata-sections: YES (cached)
+Compiler for C++ supports arguments -Wno-unused-variable: YES (cached)
+Compiler for C++ supports arguments -Wno-unused-but-set-variable: YES (cached)
+Compiler for C++ supports arguments /wd4189: NO (cached)
+Compiler for C supports arguments -Wno-override-init: YES (cached)
+Compiler for C supports arguments -Wno-initializer-overrides: YES (cached)
+Compiler for C supports arguments -Werror=pointer-arith: YES (cached)
+Compiler for C supports arguments -Werror=vla: YES (cached)
+Compiler for C supports arguments -Werror=gnu-empty-initializer: YES (cached)
+Compiler for C++ supports arguments -Werror=pointer-arith: YES (cached)
+Compiler for C++ supports arguments -Werror=vla: YES (cached)
+Compiler for C++ supports arguments -Werror=gnu-empty-initializer: YES (cached)
+Checking for function "__builtin_ia32_clflushopt" : NO (cached)
+Checking if "GCC atomic builtins" compiles: YES (cached)
+Checking if "GCC atomic builtins required -latomic" : links: YES (cached)
+Checking if "GCC 64bit atomics" with dependency : links: YES (cached)
+Library ws2_32 found: NO
+Header "sys/sysmacros.h" has symbol "major" : YES (cached)
+Header "sys/sysmacros.h" has symbol "minor" : YES (cached)
+Header "sys/sysmacros.h" has symbol "makedev" : YES (cached)
+Header "sys/mkdev.h" has symbol "major" : NO (cached)
+Check usable header "sched.h" : YES (cached)
+Checking for function "sched_getaffinity" : YES (cached)
+Check usable header "sys/sysctl.h" : NO (cached)
+Check usable header "xlocale.h" : YES (cached)
+Check usable header "linux/futex.h" : YES (cached)
+Check usable header "endian.h" : YES (cached)
+Check usable header "dlfcn.h" : YES (cached)
+Check usable header "sys/shm.h" : YES (cached)
+Check usable header "cet.h" : YES (cached)
+Check usable header "pthread_np.h" : NO (cached)
+Check usable header "sys/inotify.h" : YES (cached)
+Check usable header "linux/udmabuf.h" : YES (cached)
+Checking for function "strtof" : YES (cached)
+Checking for function "mkostemp" : YES (cached)
+Checking for function "memfd_create" : YES (cached)
+Checking for function "random_r" : NO (cached)
+Checking for function "flock" : YES (cached)
+Checking for function "strtok_r" : YES (cached)
+Checking for function "getrandom" : YES (cached)
+Checking for function "qsort_s" : NO (cached)
+Checking for function "posix_fallocate" : YES (cached)
+Checking for function "secure_getenv" : NO (cached)
+Checking for function "sysconf" : YES (cached)
+Checking if "GNU qsort_r" : links: NO (cached)
+Checking if "BSD qsort_r" : links: NO (cached)
+Header "time.h" has symbol "struct timespec" : YES (cached)
+Checking for function "thrd_create" : YES (cached)
+Header "errno.h" has symbol "program_invocation_name" : NO (cached)
+Header "math.h" has symbol "issignaling" : NO (cached)
+Checking for function "posix_memalign" : YES (cached)
+Checking whether type "struct dirent" has member "d_type" : YES (cached)
+Checking if "strtod has locale support" : links: YES (cached)
+Checking if "Bsymbolic" : links: YES (cached)
+Checking if "version-script" : links: YES (cached)
+Checking if "dynamic-list" : links: YES (cached)
+Compiler for C supports link arguments -Wl,--build-id=sha1: YES (cached)
+Checking for function "dlopen" : YES (cached)
+Checking for function "dladdr" with dependency : YES (cached)
+Checking for function "dl_iterate_phdr" : YES (cached)
+Checking for function "clock_gettime" : YES (cached)
+Dependency zlib found: YES 1.3.0.1-motley (cached)
+Dependency libzstd skipped: feature zstd disabled
+Dependency threads found: YES unknown (cached)
+Checking for function "pthread_setaffinity_np" with dependency threads: NO (cached)
+Dependency expat skipped: feature expat disabled
+Library m found: YES
+Found pkg-config: YES (/usr/bin/pkg-config) 2.5.1
+Found CMake: NO
+Run-time dependency libdrm found: NO (tried pkgconfig and cmake)
+Looking for a fallback subproject for the dependency libdrm
+Downloading libdrm source from https://dri.freedesktop.org/libdrm/libdrm-2.4.123.tar.xz
+Cleaning... 0 files.
+
+Executing subproject libdrm 
+
+libdrm| Project name: libdrm
+libdrm| Project version: 2.4.123
+libdrm| C compiler for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang -I/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/include-shims (clang 18.0.3 "Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)")
+libdrm| C linker for the host machine: /home/runner/work/wayondroid/wayondroid/.android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang -I/home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/include-shims ld.lld 18.0.3
+libdrm| C compiler for the build machine: cc (gcc 15.2.0 "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0")
+libdrm| C linker for the build machine: cc ld.bfd 2.46
+libdrm| Dependency threads found: YES unknown (cached)
+libdrm| Program symbols-check.py found: YES (/usr/bin/python3 /home/runner/work/wayondroid/wayondroid/deps/mesa/subprojects/libdrm-2.4.123/symbols-check.py)
+libdrm| Program nm found: YES (/usr/bin/nm)
+libdrm| Program python3 found: YES (/usr/bin/python3)
+libdrm| Run-time dependency atomic_ops found: NO (tried pkgconfig and cmake)
+libdrm| Checking if "Intel Atomics" : links: YES (cached)
+libdrm| Dependency pciaccess skipped: feature intel disabled
+libdrm| Checking for function "dlsym" : YES (cached)
+libdrm| Checking for function "clock_gettime" : YES (cached)
+libdrm| Checking if "sys/sysctl.h works" compiles: NO (cached)
+libdrm| Check usable header "sys/select.h" : YES (cached)
+libdrm| Check usable header "alloca.h" : YES (cached)
+libdrm| Header "sys/sysmacros.h" has symbol "major" : YES (cached)
+libdrm| Header "sys/sysmacros.h" has symbol "minor" : YES (cached)
+libdrm| Header "sys/sysmacros.h" has symbol "makedev" : YES (cached)
+libdrm| Header "sys/mkdev.h" has symbol "major" : NO (cached)
+libdrm| Checking for function "open_memstream" : YES (cached)
+libdrm| Compiler for C supports arguments -Wsign-compare: YES (cached)
+libdrm| Compiler for C supports arguments -Werror=undef: YES (cached)
+libdrm| Compiler for C supports arguments -Werror=implicit-function-declaration: YES (cached)
+libdrm| Compiler for C supports arguments -Wpointer-arith: YES (cached)
+libdrm| Compiler for C supports arguments -Wwrite-strings: YES (cached)
+libdrm| Compiler for C supports arguments -Wstrict-prototypes: YES (cached)
+libdrm| Compiler for C supports arguments -Wmissing-prototypes: YES (cached)
+libdrm| Compiler for C supports arguments -Wmissing-declarations: YES (cached)
+libdrm| Compiler for C supports arguments -Wnested-externs: YES (cached)
+libdrm| Compiler for C supports arguments -Wpacked: YES (cached)
+libdrm| Compiler for C supports arguments -Wswitch-enum: YES (cached)
+libdrm| Compiler for C supports arguments -Wmissing-format-attribute: YES (cached)
+libdrm| Compiler for C supports arguments -Wstrict-aliasing=2: YES (cached)
+libdrm| Compiler for C supports arguments -Winit-self: YES (cached)
+libdrm| Compiler for C supports arguments -Winline: YES (cached)
+libdrm| Compiler for C supports arguments -Wshadow: YES (cached)
+libdrm| Compiler for C supports arguments -Wdeclaration-after-statement: YES (cached)
+libdrm| Compiler for C supports arguments -Wold-style-definition: YES (cached)
+libdrm| Compiler for C supports arguments -Wno-unused-parameter: YES (cached)
+libdrm| Compiler for C supports arguments -Wno-attributes: YES (cached)
+libdrm| Compiler for C supports arguments -Wno-long-long: YES (cached)
+libdrm| Compiler for C supports arguments -Wno-missing-field-initializers: YES (cached)
+libdrm| Run-time dependency cunit found: NO (tried pkgconfig and cmake)
+libdrm| Run-time dependency cairo found: NO (tried pkgconfig and cmake)
+libdrm| Run-time dependency valgrind found: NO (tried pkgconfig)
+libdrm| Program rst2man rst2man.py found: NO
+libdrm| Compiler for C supports function attribute visibility:hidden: YES (cached)
+libdrm| Configuring config.h using configuration
+libdrm| Build targets in project: 4
+libdrm| Subproject libdrm finished.
+
+Dependency libdrm found: YES 2.4.123 (overridden)
+Run-time dependency libudev found: NO (tried pkgconfig and cmake)
+Dependency llvm (modules: bitwriter, engine, mcdisassembler, mcjit, core, executionengine, scalaropts, transformutils, instcombine) skipped: feature llvm disabled
+Run-time dependency spirv-tools found: NO (tried pkgconfig and cmake)
+Run-time dependency lua54 found: NO (tried pkgconfig and cmake)
+Run-time dependency lua5.4 found: NO (tried pkgconfig and cmake)
+Run-time dependency lua-5.4 found: NO (tried pkgconfig and cmake)
+Run-time dependency lua53 found: NO (tried pkgconfig and cmake)
+Run-time dependency lua5.3 found: NO (tried pkgconfig and cmake)
+Run-time dependency lua-5.3 found: NO (tried pkgconfig and cmake)
+Run-time dependency lua found: NO (tried pkgconfig and cmake)
+Run-time dependency libelf found: NO (tried pkgconfig and cmake)
+Library elf found: NO
+Dependency valgrind skipped: feature valgrind disabled
+Program bison found: YES (/usr/bin/bison)
+Program bison found: YES 3.8.2 3.8.2 (/usr/bin/bison)
+Program flex found: YES (/usr/bin/flex)
+Dependency libunwind skipped: feature libunwind disabled
+Library sensors skipped: feature lmsensors disabled
+Program nm found: YES (/usr/bin/nm)
+Program symbols-check.py found: YES (/usr/bin/python3 /home/runner/work/wayondroid/wayondroid/deps/mesa/bin/symbols-check.py)
+Program install_megadrivers.py found: YES (/usr/bin/python3 /home/runner/work/wayondroid/wayondroid/deps/mesa/bin/install_megadrivers.py)
+Compiler for C supports arguments -Wno-error: YES (cached)
+Program decode.py found: YES (/home/runner/work/wayondroid/wayondroid/deps/mesa/src/compiler/isaspec/decode.py)
+Program encode.py found: YES (/home/runner/work/wayondroid/wayondroid/deps/mesa/src/compiler/isaspec/encode.py)
+Dependency virtgpu_kumquat_ffi found: YES 0.1.76 (cached)
+Program sphinx-build skipped: feature html-docs disabled
+Build targets in project: 78
+
+libdrm 2.4.123
+
+    Intel         : false
+    Radeon        : false
+    AMDGPU        : false
+    Nouveau       : false
+    vmwgfx        : false
+    OMAP          : false
+    Freedreno     : true
+    Freedreon-kgsl: false
+    Tegra         : false
+    Etnaviv       : true
+    EXYNOS        : false
+    VC4           : true
+
+mesa 25.3.6
+
+  Directories
+    prefix                      : /usr/local
+    libdir                      : lib
+    includedir                  : include
+
+  Common C and C++ arguments
+    c_cpp_args                  : -fno-emulated-tls
+
+  OpenGL
+    OpenGL                      : NO
+    ES1                         : NO
+    ES2                         : NO
+    GLVND                       : NO
+
+  DRI
+    Platform                    : drm
+    Driver dir                  : /usr/local/lib/dri
+
+  GLX
+    Enabled                     : NO
+    Provider                    : None
+
+  EGL
+    Enabled                     : NO
+
+  GBM
+    Enabled                     : NO
+
+  Vulkan
+    Drivers                     : gfxstream
+    Platforms                   : android
+    ICD dir                     : share/vulkan/icd.d
+    Intel Ray tracing           : NO
+
+  Video
+    Codecs                      : NO
+    APIs                        : vulkan
+
+  LLVM
+    Required                    : disabled
+
+  Gallium
+    Enabled                     : NO
+
+  Perfetto
+    Enabled                     : NO
+
+  Teflon (TensorFlow Lite delegate)
+    Enabled                     : NO
+
+  Subprojects
+    libdrm                      : YES
+
+  User defined options
+    Cross files                 : /home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/cross.txt
+    buildtype                   : release
+    default_library             : shared
+    allow-fallback-for          : libdrm
+    android-libbacktrace        : disabled
+    android-stub                : true
+    egl                         : disabled
+    gallium-drivers             : 
+    gles1                       : disabled
+    gles2                       : disabled
+    glx                         : disabled
+    libunwind                   : disabled
+    llvm                        : disabled
+    lmsensors                   : disabled
+    opengl                      : false
+    platform-sdk-version        : 33
+    platforms                   : android
+    valgrind                    : disabled
+    video-codecs                : 
+    virtgpu_kumquat             : true
+    virtgpu_kumquat_external_ffi: true
+    vulkan-drivers              : gfxstream
+    xmlconfig                   : disabled
+    zstd                        : disabled
+    libdrm:amdgpu               : disabled
+    libdrm:intel                : disabled
+    libdrm:nouveau              : disabled
+    libdrm:radeon               : disabled
+    libdrm:tests                : false
+    libdrm:vmwgfx               : disabled
+
+Found ninja-1.13.2 at /usr/local/bin/ninja
+[1/285] Compiling C object subprojects/libdrm-2.4.123/libdrm.so.p/xf86drmRandom.c.o
+[2/285] Compiling C object subprojects/libdrm-2.4.123/libdrm.so.p/xf86drmHash.c.o
+[3/285] Compiling C object subprojects/libdrm-2.4.123/libdrm.so.p/xf86drmSL.c.o
+[4/285] Compiling C++ object src/android_stub/libhardware.so.p/hardware_stub.cpp.o
+[5/285] Compiling C++ object src/android_stub/liblog.so.p/log_stub.cpp.o
+[6/285] Compiling C++ object src/android_stub/libsync.so.p/sync_stub.cpp.o
+[7/285] Compiling C++ object src/android_stub/libnativewindow.so.p/nativewindow_stub.cpp.o
+[8/285] Compiling C++ object src/android_stub/libcutils.so.p/cutils_stub.cpp.o
+[9/285] Compiling C object subprojects/libdrm-2.4.123/libdrm.so.p/xf86drmMode.c.o
+[10/285] Generating src/util/format/u_format_gen.h with a custom command (wrapped by meson to capture output)
+[11/285] Compiling C object subprojects/libdrm-2.4.123/libdrm.so.p/xf86drm.c.o
+[12/285] Generating src/compiler/builtin_types.h with a custom command
+[13/285] Generating src/util/driconf_static.h with a custom command
+[14/285] Generating src/util/format/u_format_pack.h with a custom command (wrapped by meson to capture output)
+[15/285] Generating src/util/shader_stats.h with a custom command (wrapped by meson to capture output)
+[16/285] Generating src/util/format/u_format_table.c with a custom command (wrapped by meson to capture output)
+[17/285] Generating src/compiler/nir/nir_intrinsics.h with a custom command
+[18/285] Generating src/compiler/ir_expression_operation.h with a custom command (wrapped by meson to capture output)
+[19/285] Generating src/compiler/nir/nir_opcodes.h with a custom command (wrapped by meson to capture output)
+[20/285] Generating src/compiler/nir/nir_builder_opcodes.h with a custom command (wrapped by meson to capture output)
+[21/285] Generating src/compiler/nir/nir_intrinsics_indices.h with a custom command
+[22/285] Generating src/compiler/spirv/spirv_info with a custom command
+[23/285] Generating src/vulkan/util/vk_struct_type_cast with a custom command
+[24/285] Generating src/vulkan/util/vk_dispatch_table with a custom command
+[25/285] Generating src/vulkan/util/vk_enum_to_str with a custom command
+[26/285] Generating src/vulkan/util/vk_extensions with a custom command
+[27/285] Generating src/vulkan/runtime/vk_common_entrypoints with a custom command
+[28/285] Generating src/vulkan/runtime/vk_dispatch_trampolines with a custom command
+[29/285] Generating src/vulkan/runtime/vk_physical_device_properties with a custom command
+[30/285] Generating src/vulkan/runtime/vk_cmd_enqueue_entrypoints with a custom command
+[31/285] Generating src/vulkan/runtime/vk_physical_device_spirv_caps with a custom command
+[32/285] Generating src/vulkan/runtime/vk_physical_device_features with a custom command
+[33/285] Generating src/vulkan/runtime/vk_cmd_queue with a custom command
+[34/285] Linking target subprojects/libdrm-2.4.123/libdrm.so
+[35/285] Compiling C object src/c11/impl/libmesa_util_c11.a.p/time.c.o
+[36/285] Linking target src/android_stub/libcutils.so
+[37/285] Generating src/vulkan/runtime/vk_synchronization_helpers with a custom command
+[38/285] Linking target src/android_stub/libhardware.so
+[39/285] Linking target src/android_stub/liblog.so
+[40/285] Linking target src/android_stub/libnativewindow.so
+[41/285] Generating src/vulkan/wsi/wsi_entrypoints with a custom command
+[42/285] Linking target src/android_stub/libsync.so
+[43/285] Generating src/util/format_srgb with a custom command (wrapped by meson to capture output)
+[44/285] Compiling C object src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc_internal.c.o
+[45/285] Compiling C object src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc.c.o
+[46/285] Compiling C object src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc_cros_api.c.o
+[47/285] Compiling C object src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc_fallback.c.o
+[48/285] Compiling C object src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc_libdrm.c.o
+[49/285] Compiling C object src/util/blake3/libblake3.a.p/blake3_dispatch.c.o
+[50/285] Compiling C object src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc_qcom.c.o
+[51/285] Compiling C object src/util/libmesa_util_simd.a.p/streaming-load-memcpy.c.o
+[52/285] Compiling C object src/util/blake3/libblake3.a.p/blake3.c.o
+[53/285] Compiling C object src/util/libmesa_util.a.p/meson-generated_.._format_srgb.c.o
+[54/285] Compiling C object src/util/libmesa_util.a.p/anon_file.c.o
+[55/285] Compiling C object src/util/blake3/libblake3.a.p/blake3_portable.c.o
+[56/285] Compiling C object src/util/libmesa_util.a.p/bitscan.c.o
+[57/285] Compiling C object src/util/blake3/libblake3.a.p/blake3_neon.c.o
+[58/285] Compiling C object src/util/libmesa_util.a.p/build_id.c.o
+[59/285] Compiling C object src/util/libmesa_util.a.p/cnd_monotonic.c.o
+[60/285] Compiling C object src/util/libmesa_util.a.p/thread_sched.c.o
+[61/285] Compiling C object src/util/libmesa_util.a.p/compress.c.o
+[62/285] Compiling C object src/util/libmesa_util.a.p/crc32.c.o
+[63/285] Compiling C object src/util/libmesa_util.a.p/blob.c.o
+[64/285] Compiling C object src/util/libmesa_util.a.p/dag.c.o
+[65/285] Compiling C object src/util/libmesa_util.a.p/double.c.o
+[66/285] Compiling C object src/util/libmesa_util.a.p/disk_cache.c.o
+[67/285] Compiling C object src/util/libmesa_util.a.p/disk_cache_os.c.o
+[68/285] Compiling C object src/util/libmesa_util.a.p/fast_idiv_by_const.c.o
+[69/285] Compiling C object src/util/libmesa_util.a.p/float8.c.o
+[70/285] Compiling C object src/util/libmesa_util.a.p/futex.c.o
+[71/285] Compiling C object src/util/libmesa_util.a.p/helpers.c.o
+[72/285] Compiling C object src/util/libmesa_util.a.p/half_float.c.o
+[73/285] Compiling C object src/util/libmesa_util.a.p/fossilize_db.c.o
+[74/285] Compiling C object src/util/libmesa_util.a.p/lut.c.o
+[75/285] Compiling C object src/util/libmesa_util.a.p/log.c.o
+[76/285] Compiling C object src/util/libmesa_util.a.p/memstream.c.o
+[77/285] Compiling C object src/util/libmesa_util.a.p/mesa-sha1.c.o
+[78/285] Compiling C object src/util/libmesa_util.a.p/os_time.c.o
+[79/285] Compiling C object src/util/libmesa_util.a.p/hash_table.c.o
+[80/285] Compiling C object src/util/libmesa_util.a.p/os_file.c.o
+[81/285] Compiling C object src/util/libmesa_util.a.p/u_idalloc.c.o
+[82/285] Compiling C object src/util/libmesa_util.a.p/mesa-blake3.c.o
+[83/285] Compiling C object src/util/libmesa_util.a.p/os_file_notify.c.o
+[84/285] Compiling C object src/util/libmesa_util.a.p/os_memory_fd.c.o
+[85/285] Compiling C object src/util/libmesa_util.a.p/os_socket.c.o
+[86/285] Compiling C object src/util/libmesa_util.a.p/os_misc.c.o
+[87/285] Compiling C object src/util/libmesa_util.a.p/u_process.c.o
+[88/285] Compiling C object src/util/libmesa_util.a.p/pb_slab.c.o
+[89/285] Compiling C object src/util/libmesa_util.a.p/perf_u_trace.c.o
+[90/285] Compiling C object src/util/libmesa_util.a.p/rwlock.c.o
+[91/285] Compiling C object src/util/libmesa_util.a.p/rand_xor.c.o
+[92/285] Compiling C object src/util/libmesa_util.a.p/sha1_sha1.c.o
+[93/285] Compiling C object src/util/libmesa_util.a.p/range_minimum_query.c.o
+[94/285] Compiling C object src/util/libmesa_util.a.p/rb_tree.c.o
+[95/285] Compiling C object src/util/libmesa_util.a.p/ralloc.c.o
+[96/285] Compiling C object src/util/libmesa_util.a.p/register_allocate.c.o
+[97/285] Compiling C++ object src/util/libmesa_util.a.p/u_qsort.cpp.o
+[98/285] Compiling C object src/util/libmesa_util.a.p/simple_mtx.c.o
+[99/285] Generating src/vulkan/runtime/vk_format_info with a custom command
+[100/285] Compiling C object src/util/libmesa_util.a.p/set.c.o
+[101/285] Compiling C object src/util/libmesa_util.a.p/slab.c.o
+[102/285] Compiling C object src/util/libmesa_util.a.p/rgtc.c.o
+[103/285] Compiling C object src/util/libmesa_util.a.p/sparse_array.c.o
+[104/285] Compiling C object src/util/libmesa_util.a.p/strndup.c.o
+[105/285] Compiling C object src/util/libmesa_util.a.p/string_buffer.c.o
+[106/285] Compiling C object src/util/libmesa_util.a.p/strtod.c.o
+[107/285] Compiling C object src/util/libmesa_util.a.p/u_atomic.c.o
+[108/285] Compiling C object src/util/libmesa_util.a.p/softfloat.c.o
+[109/285] Compiling C object src/util/libmesa_util.a.p/u_dl.c.o
+[110/285] Compiling C object src/util/libmesa_util.a.p/u_call_once.c.o
+[111/285] Compiling C object src/util/libmesa_util.a.p/u_dynarray.c.o
+[112/285] Compiling C object src/util/libmesa_util.a.p/u_hash_table.c.o
+[113/285] Compiling C object src/util/libmesa_util.a.p/u_string.c.o
+[114/285] Compiling C object src/util/libmesa_util.a.p/u_range_remap.c.o
+[115/285] Compiling C object src/util/libmesa_util.a.p/u_queue.c.o
+[116/285] Compiling C object src/util/libmesa_util.a.p/u_thread.c.o
+[117/285] Compiling C object src/util/libmesa_util.a.p/u_vector.c.o
+[118/285] Compiling C object src/util/libmesa_util.a.p/u_mm.c.o
+[119/285] Compiling C object src/util/libmesa_util.a.p/u_math.c.o
+[120/285] Compiling C object src/util/libmesa_util.a.p/u_debug_memory.c.o
+[121/285] Compiling C object src/util/libmesa_util.a.p/u_debug.c.o
+[122/285] Compiling C object src/util/libmesa_util.a.p/u_cpu_detect.c.o
+[123/285] Compiling C object src/util/libmesa_util.a.p/vl_zscan_data.c.o
+[124/285] Compiling C object src/util/libmesa_util.a.p/u_worklist.c.o
+[125/285] Compiling C object src/util/libmesa_util.a.p/vma.c.o
+[126/285] Compiling C object src/util/libmesa_util.a.p/u_printf.c.o
+[127/285] Compiling C object src/util/libmesa_util.a.p/mesa_cache_db_multipart.c.o
+[128/285] Compiling C object src/util/libmesa_util.a.p/cache_ops_aarch64.c.o
+[129/285] Compiling C object src/util/libmesa_util.a.p/mesa_cache_db.c.o
+[130/285] Compiling C++ object src/util/libmesa_util.a.p/texcompress_astc_luts_wrap.cpp.o
+[131/285] Compiling C++ object src/util/libmesa_util.a.p/texcompress_astc_luts.cpp.o
+[132/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_etc.c.o
+[133/285] Compiling C object src/util/libmesa_util.a.p/format_u_format.c.o
+[134/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_latc.c.o
+[135/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_other.c.o
+[136/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_rgtc.c.o
+[137/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_tests.c.o
+[138/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_bptc.c.o
+[139/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_unpack_neon.c.o
+[140/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_fxt1.c.o
+[141/285] Compiling C++ object src/util/libmesa_util.a.p/u_debug_stack_android.cpp.o
+[142/285] Compiling C object src/util/libmesa_util.a.p/u_sync_provider.c.o
+[143/285] Generating src/git_sha1.h with a custom command
+[144/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_s3tc.c.o
+[145/285] Compiling C object src/util/libxmlconfig.a.p/xmlconfig.c.o
+[146/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_zs.c.o
+[147/285] Compiling C object src/util/libmesa_util.a.p/format_u_format_yuv.c.o
+[148/285] Compiling C object src/vulkan/util/libvulkan_util.a.p/meson-generated_.._vk_extensions.c.o
+[149/285] Compiling C object src/vulkan/util/libvulkan_util.a.p/vk_alloc.c.o
+[150/285] Compiling C object src/vulkan/util/libvulkan_util.a.p/vk_format.c.o
+[151/285] Compiling C object src/vulkan/util/libvulkan_util.a.p/vk_util.c.o
+[152/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_cmd_enqueue_entrypoints.c.o
+[153/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_common_entrypoints.c.o
+[154/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_format_info.c.o
+[155/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_dispatch_trampolines.c.o
+[156/285] Compiling C object src/vulkan/util/libvulkan_util.a.p/meson-generated_.._vk_dispatch_table.c.o
+[157/285] Compiling C object src/vulkan/util/libvulkan_util.a.p/meson-generated_.._vk_enum_to_str.c.o
+[158/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_physical_device_spirv_caps.c.o
+[159/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_synchronization_helpers.c.o
+[160/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/rmv_vk_rmv_common.c.o
+[161/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/rmv_vk_rmv_exporter.c.o
+[162/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_blend.c.o
+[163/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_buffer.c.o
+[164/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_buffer_view.c.o
+[165/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_physical_device_properties.c.o
+[166/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_command_buffer.c.o
+[167/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_cmd_copy.c.o
+[168/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_cmd_enqueue.c.o
+[169/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_command_pool.c.o
+[170/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_debug_report.c.o
+[171/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_deferred_operation.c.o
+[172/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_debug_utils.c.o
+[173/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_descriptor_set_layout.c.o
+[174/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_descriptors.c.o
+[175/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_descriptor_update_template.c.o
+[176/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_device.c.o
+[177/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_device_generated_commands.c.o
+[178/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_device_memory.c.o
+[179/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_fence.c.o
+[180/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_framebuffer.c.o
+[181/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_image.c.o
+[182/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_log.c.o
+[183/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_meta_object_list.c.o
+[184/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_object.c.o
+[185/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_physical_device.c.o
+[186/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_pipeline_layout.c.o
+[187/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_query_pool.c.o
+[188/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_physical_device_features.c.o
+[189/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_cmd_queue.c.o
+[190/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_graphics_state.c.o
+[191/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_standard_sample_locations.c.o
+[192/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_sampler.c.o
+[193/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_queue.c.o
+[194/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_sync_binary.c.o
+[195/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_semaphore.c.o
+[196/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_sync_dummy.c.o
+[197/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_sync.c.o
+[198/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_sync_timeline.c.o
+[199/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_render_pass.c.o
+[200/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_synchronization.c.o
+[201/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_ycbcr_conversion.c.o
+[202/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_drm_syncobj.c.o
+[203/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_android.c.o
+[204/285] Compiling C object src/vulkan/wsi/libvulkan_wsi.a.p/meson-generated_.._wsi_common_entrypoints.c.o
+[205/285] Compiling C object src/vulkan/runtime/libvulkan_lite_instance.a.p/vk_instance.c.o
+[206/285] Compiling C object src/vulkan/wsi/libvulkan_wsi.a.p/wsi_common_headless.c.o
+[207/285] Compiling C++ object src/gfxstream/aemu/libaemu.a.p/ring_buffer.cpp.o
+[208/285] Compiling C object src/vulkan/wsi/libvulkan_wsi.a.p/wsi_common.c.o
+[209/285] Compiling C object src/vulkan/wsi/libvulkan_wsi.a.p/wsi_common_drm.c.o
+[210/285] Compiling C++ object src/gfxstream/aemu/libaemu.a.p/Stream.cpp.o
+[211/285] Compiling C++ object src/gfxstream/guest/platform/kumquat/libplatform_virtgpu_kumquat.a.p/VirtGpuKumquatBlobMapping.cpp.o
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlobMapping.cpp:6:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:67:21: warning: 'getDeviceHandle' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   67 |     virtual int64_t getDeviceHandle(void);
+      |                     ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:186:20: note: overridden virtual function is here
+  186 |    virtual int64_t getDeviceHandle(void) = 0;
+      |                    ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlobMapping.cpp:6:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:69:32: warning: 'getCaps' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     virtual struct VirtGpuCaps getCaps(void);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:188:31: note: overridden virtual function is here
+  188 |    virtual struct VirtGpuCaps getCaps(void) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlobMapping.cpp:6:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:76:32: warning: 'importBlob' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   76 |     virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:194:31: note: overridden virtual function is here
+  194 |    virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlobMapping.cpp:6:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:77:17: warning: 'execBuffer' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   77 |     virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob);
+      |                 ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:196:16: note: overridden virtual function is here
+  196 |    virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob) = 0;
+      |                ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlobMapping.cpp:6:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:59:14: warning: private field 'mSize' is not used [-Wunused-private-field]
+   59 |     uint64_t mSize = 0;
+      |              ^
+5 warnings generated.
+[212/285] Compiling C++ object src/gfxstream/guest/platform/kumquat/libplatform_virtgpu_kumquat.a.p/VirtGpuKumquatSync.cpp.o
+[213/285] Compiling C++ object src/gfxstream/guest/platform/kumquat/vulkan-mapper/libgfxstream_vulkan_mapper.a.p/GfxStreamVulkanMapper.cpp.o
+[214/285] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/vk_video.c.o
+[215/285] Compiling C++ object src/gfxstream/guest/platform/kumquat/libplatform_virtgpu_kumquat.a.p/VirtGpuKumquatBlob.cpp.o
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlob.cpp:14:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:67:21: warning: 'getDeviceHandle' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   67 |     virtual int64_t getDeviceHandle(void);
+      |                     ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:186:20: note: overridden virtual function is here
+  186 |    virtual int64_t getDeviceHandle(void) = 0;
+      |                    ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlob.cpp:14:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:69:32: warning: 'getCaps' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     virtual struct VirtGpuCaps getCaps(void);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:188:31: note: overridden virtual function is here
+  188 |    virtual struct VirtGpuCaps getCaps(void) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlob.cpp:14:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:76:32: warning: 'importBlob' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   76 |     virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:194:31: note: overridden virtual function is here
+  194 |    virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatBlob.cpp:14:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:77:17: warning: 'execBuffer' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   77 |     virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob);
+      |                 ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:196:16: note: overridden virtual function is here
+  196 |    virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob) = 0;
+      |                ^
+4 warnings generated.
+[216/285] Compiling C++ object src/gfxstream/guest/platform/drm/libplatform_virtgpu_drm.a.p/DrmVirtGpuBlobMapping.cpp.o
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlobMapping.cpp:8:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:60:21: warning: 'getDeviceHandle' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   60 |     virtual int64_t getDeviceHandle(void);
+      |                     ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:186:20: note: overridden virtual function is here
+  186 |    virtual int64_t getDeviceHandle(void) = 0;
+      |                    ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlobMapping.cpp:8:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:62:32: warning: 'getCaps' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   62 |     virtual struct VirtGpuCaps getCaps(void);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:188:31: note: overridden virtual function is here
+  188 |    virtual struct VirtGpuCaps getCaps(void) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlobMapping.cpp:8:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:69:32: warning: 'importBlob' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:194:31: note: overridden virtual function is here
+  194 |    virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlobMapping.cpp:8:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:70:17: warning: 'execBuffer' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob);
+      |                 ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:196:16: note: overridden virtual function is here
+  196 |    virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob) = 0;
+      |                ^
+4 warnings generated.
+[217/285] Compiling C++ object src/gfxstream/guest/platform/drm/libplatform_virtgpu_drm.a.p/DrmSync.cpp.o
+[218/285] Compiling C++ object src/gfxstream/guest/platform/libplatform_virtgpu.a.p/VirtGpu.cpp.o
+[219/285] Compiling C++ object src/gfxstream/guest/platform/kumquat/libplatform_virtgpu_kumquat.a.p/VirtGpuKumquatDevice.cpp.o
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatDevice.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:67:21: warning: 'getDeviceHandle' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   67 |     virtual int64_t getDeviceHandle(void);
+      |                     ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:186:20: note: overridden virtual function is here
+  186 |    virtual int64_t getDeviceHandle(void) = 0;
+      |                    ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatDevice.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:69:32: warning: 'getCaps' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     virtual struct VirtGpuCaps getCaps(void);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:188:31: note: overridden virtual function is here
+  188 |    virtual struct VirtGpuCaps getCaps(void) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatDevice.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:76:32: warning: 'importBlob' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   76 |     virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:194:31: note: overridden virtual function is here
+  194 |    virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatDevice.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquat.h:77:17: warning: 'execBuffer' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   77 |     virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob);
+      |                 ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:196:16: note: overridden virtual function is here
+  196 |    virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob) = 0;
+      |                ^
+../../../deps/mesa/src/gfxstream/guest/platform/kumquat/VirtGpuKumquatDevice.cpp:22:24: warning: unused function 'align_up' [-Wunused-function]
+   22 | static inline uint32_t align_up(uint32_t n, uint32_t a) { return ((n + a - 1) / a) * a; }
+      |                        ^~~~~~~~
+5 warnings generated.
+[220/285] Compiling C++ object src/gfxstream/guest/platform/drm/libplatform_virtgpu_drm.a.p/DrmVirtGpuDevice.cpp.o
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuDevice.cpp:19:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:60:21: warning: 'getDeviceHandle' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   60 |     virtual int64_t getDeviceHandle(void);
+      |                     ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:186:20: note: overridden virtual function is here
+  186 |    virtual int64_t getDeviceHandle(void) = 0;
+      |                    ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuDevice.cpp:19:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:62:32: warning: 'getCaps' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   62 |     virtual struct VirtGpuCaps getCaps(void);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:188:31: note: overridden virtual function is here
+  188 |    virtual struct VirtGpuCaps getCaps(void) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuDevice.cpp:19:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:69:32: warning: 'importBlob' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:194:31: note: overridden virtual function is here
+  194 |    virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuDevice.cpp:19:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:70:17: warning: 'execBuffer' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob);
+      |                 ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:196:16: note: overridden virtual function is here
+  196 |    virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob) = 0;
+      |                ^
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuDevice.cpp:41:24: warning: unused function 'align_up' [-Wunused-function]
+   41 | static inline uint32_t align_up(uint32_t n, uint32_t a) { return ((n + a - 1) / a) * a; }
+      |                        ^~~~~~~~
+5 warnings generated.
+[221/285] Compiling C++ object src/gfxstream/guest/GoldfishAddressSpace/libgoldfish_address_space.a.p/AddressSpaceStream.cpp.o
+[222/285] Compiling C++ object src/gfxstream/guest/platform/drm/libplatform_virtgpu_drm.a.p/DrmVirtGpuBlob.cpp.o
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlob.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:60:21: warning: 'getDeviceHandle' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   60 |     virtual int64_t getDeviceHandle(void);
+      |                     ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:186:20: note: overridden virtual function is here
+  186 |    virtual int64_t getDeviceHandle(void) = 0;
+      |                    ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlob.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:62:32: warning: 'getCaps' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   62 |     virtual struct VirtGpuCaps getCaps(void);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:188:31: note: overridden virtual function is here
+  188 |    virtual struct VirtGpuCaps getCaps(void) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlob.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:69:32: warning: 'importBlob' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   69 |     virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle);
+      |                                ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:194:31: note: overridden virtual function is here
+  194 |    virtual VirtGpuResourcePtr importBlob(const struct VirtGpuExternalHandle& handle) = 0;
+      |                               ^
+In file included from ../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpuBlob.cpp:16:
+../../../deps/mesa/src/gfxstream/guest/platform/drm/DrmVirtGpu.h:70:17: warning: 'execBuffer' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob);
+      |                 ^
+../../../deps/mesa/src/gfxstream/guest/platform/include/VirtGpu.h:196:16: note: overridden virtual function is here
+  196 |    virtual int execBuffer(struct VirtGpuExecBuffer& execbuffer, const VirtGpuResource* blob) = 0;
+      |                ^
+4 warnings generated.
+[223/285] Compiling C++ object src/gfxstream/guest/connection-manager/libconnection_manager.a.p/GfxStreamConnection.cpp.o
+[224/285] Compiling C++ object src/gfxstream/guest/GoldfishAddressSpace/libgoldfish_address_space.a.p/VirtioGpuAddressSpaceStream.cpp.o
+[225/285] Compiling C++ object src/gfxstream/guest/GoldfishAddressSpace/libgoldfish_address_space.a.p/goldfish_address_space.cpp.o
+[226/285] Compiling C++ object src/gfxstream/guest/GoldfishAddressSpace/libgoldfish_address_space.a.p/GoldfishAddressSpaceStream.cpp.o
+[227/285] Compiling C++ object src/gfxstream/guest/connection-manager/libconnection_manager.a.p/QemuPipeStreamStub.cpp.o
+[228/285] Generating src/gfxstream/guest/vulkan_enc/vulkan_gfxstream_header with a custom command (wrapped by meson to set env)
+[229/285] Compiling C++ object src/gfxstream/guest/connection-manager/libconnection_manager.a.p/GfxStreamConnectionManager.cpp.o
+../../../deps/mesa/src/gfxstream/guest/connection-manager/GfxStreamConnectionManager.cpp:82:51: warning: null passed to a callee that requires a non-null argument [-Wnonnull]
+   82 |     tss_set(gfxstream_connection_manager_tls_key, nullptr);
+      |                                                   ^~~~~~~
+1 warning generated.
+[230/285] Compiling C++ object src/gfxstream/guest/vulkan/stubs/libgfxstream_vk_stubs.a.p/GfxStreamRenderControl.cpp.o
+[231/285] Linking static target src/c11/impl/libmesa_util_c11.a
+[232/285] Generating symbol file subprojects/libdrm-2.4.123/libdrm.so.p/libdrm.so.symbols
+[233/285] Generating src/gfxstream/guest/vulkan_enc/gfxstream_vk_entrypoints with a custom command
+[234/285] Generating symbol file src/android_stub/libcutils.so.p/libcutils.so.symbols
+[235/285] Generating symbol file src/android_stub/libhardware.so.p/libhardware.so.symbols
+[236/285] Generating symbol file src/android_stub/libnativewindow.so.p/libnativewindow.so.symbols
+[237/285] Generating symbol file src/android_stub/libsync.so.p/libsync.so.symbols
+[238/285] Linking static target src/util/u_gralloc/lib_mesa_u_gralloc.a
+[239/285] Linking static target src/util/blake3/libblake3.a
+[240/285] Linking static target src/util/libmesa_util_simd.a
+[241/285] Linking static target src/util/libxmlconfig.a
+[242/285] Linking static target src/vulkan/util/libvulkan_util.a
+[243/285] Linking static target src/vulkan/runtime/libvulkan_lite_runtime.a
+[244/285] Linking static target src/vulkan/runtime/libvulkan_lite_instance.a
+[245/285] Linking static target src/vulkan/wsi/libvulkan_wsi.a
+[246/285] Linking static target src/gfxstream/aemu/libaemu.a
+[247/285] Linking static target src/gfxstream/guest/platform/kumquat/vulkan-mapper/libgfxstream_vulkan_mapper.a
+[248/285] Linking static target src/gfxstream/guest/platform/kumquat/libplatform_virtgpu_kumquat.a
+[249/285] Compiling C++ object src/gfxstream/guest/connection-manager/libconnection_manager.a.p/VirtioGpuPipeStream.cpp.o
+[250/285] Linking static target src/gfxstream/guest/platform/drm/libplatform_virtgpu_drm.a
+[251/285] Linking static target src/gfxstream/guest/platform/libplatform_virtgpu.a
+[252/285] Generating symbol file src/android_stub/liblog.so.p/liblog.so.symbols
+[253/285] Linking static target src/gfxstream/guest/connection-manager/libconnection_manager.a
+[254/285] Linking static target src/gfxstream/guest/GoldfishAddressSpace/libgoldfish_address_space.a
+[255/285] Linking static target src/gfxstream/guest/vulkan/stubs/libgfxstream_vk_stubs.a
+[256/285] Compiling C object src/util/libmesa_util.a.p/meson-generated_.._format_u_format_table.c.o
+[257/285] Linking static target src/util/libmesa_util.a
+[258/285] Generating src/gfxstream/guest/vulkan_enc/gfxstream_guest_vk_autogen with a custom command (wrapped by meson to set env)
+[259/285] Compiling C object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_gfxstream_vk_entrypoints.c.o
+[260/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_goldfish_vk_extension_structs_guest.cpp.o
+[261/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_goldfish_vk_counting_guest.cpp.o
+[262/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_goldfish_vk_deepcopy_guest.cpp.o
+[263/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_goldfish_vk_transform_guest.cpp.o
+[264/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_goldfish_vk_marshaling_guest.cpp.o
+[265/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_goldfish_vk_reserved_marshaling_guest.cpp.o
+[266/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/gfxstream_vk_wsi.cpp.o
+[267/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/gfxstream_vk_device.cpp.o
+[268/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_func_table.cpp.o
+[269/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_CommandBufferStagingStream.cpp.o
+[270/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/meson-generated_.._.._vulkan_enc_VkEncoder.cpp.o
+[271/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/gfxstream_vk_cmd.cpp.o
+[272/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_Resources.cpp.o
+[273/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_VulkanHandleMapping.cpp.o
+[274/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_DescriptorSetVirtualization.cpp.o
+[275/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_HostVisibleMemoryVirtualization.cpp.o
+[276/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_Validation.cpp.o
+[277/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_GfxStreamVulkanConnection.cpp.o
+[278/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._android_GfxStreamGralloc.cpp.o
+[279/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_gfxstream_vk_private.cpp.o
+[280/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_AndroidHardwareBuffer.cpp.o
+[281/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._android_GrallocGoldfish.cpp.o
+[282/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_VulkanStreamGuest.cpp.o
+[283/285] Compiling C++ object src/gfxstream/guest/vulkan/libvulkan_gfxstream.so.p/.._vulkan_enc_ResourceTracker.cpp.o
+[284/285] Linking target src/gfxstream/guest/vulkan/libvulkan_gfxstream.so
+-rwxr-xr-x 1 runner runner 2442520 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/build/mesa-android-aarch64/vulkan.gfxstream.so
+==> compiling gfxstream codec + support
+==> compiling protobuf-lite 21.12
+==> compiling the GLES2 encoder
+==> compiling the GLES1 encoder
+==> compiling EGL and the kumquat transport
+==> linking libGLESv2_gfxstream.so
+==> linking libGLESv1_CM_gfxstream.so
+==> linking libEGL_gfxstream.so
+== libEGL_gfxstream.so needs: libGLESv2_gfxstream.so libGLESv1_CM_gfxstream.so liblog.so libnativewindow.so libsync.so libdl.so libm.so libc.so 
+== libGLESv2_gfxstream.so needs: liblog.so libnativewindow.so libsync.so libdl.so libm.so libc.so 
+== libGLESv1_CM_gfxstream.so needs: liblog.so libnativewindow.so libsync.so libdl.so libm.so libc.so 
+-rwxr-xr-x 1 runner runner 2082424 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/build/gles-android-aarch64/libEGL_gfxstream.so
+-rwxr-xr-x 1 runner runner 1394552 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/build/gles-android-aarch64/libGLESv1_CM_gfxstream.so
+-rwxr-xr-x 1 runner runner 2433656 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/build/gles-android-aarch64/libGLESv2_gfxstream.so
+==> cloning rutabaga_gfx @ main -> deps/rutabaga_gfx
+==> patch rutabaga_gfx: 01-drop-nativewindow-dep.patch
+==> patch rutabaga_gfx: 02-keep-server-alive-on-client-error.patch
+==> patch rutabaga_gfx: 03-kumquat-server-as-lib.patch
+==> patch rutabaga_gfx: 04-kumquat-zero-vulkan-info.patch
+==> patch rutabaga_gfx: 05-lazy-gpu-init.patch
+==> patch rutabaga_gfx: 06-lazy-gpu-build-deferral.patch
+==> patch rutabaga_gfx: 07-gralloc-service.patch
+==> patch rutabaga_gfx: 08-log-the-gpu-handshake.patch
+==> patch rutabaga_gfx: 09-name-the-hanging-build-step.patch
+==> patch rutabaga_gfx: 10-real-stacks-and-a-true-build-step.patch
+==> patch rutabaga_gfx: 11-surface-gfxstreams-own-errors.patch
+    Updating crates.io index
+     Locking 48 packages to highest compatible versions
+ Downloading crates ...
+  Downloaded syn v3.0.15
+   Compiling syn v3.0.15
+   Compiling rutabaga_gfx v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx)
+   Compiling remain v0.2.16
+   Compiling serde_derive v1.0.230
+   Compiling clap_derive v4.6.9
+   Compiling mesa3d_util v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/third_party/mesa3d/src/util/rust)
+   Compiling mesa3d_protocols v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/third_party/mesa3d/src/virtio/protocols)
+   Compiling clap v4.6.10
+   Compiling serde v1.0.230
+warning: unused import: `crate::checked_arithmetic`
+  --> /home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/src/rutabaga_gralloc/formats.rs:15:5
+   |
+15 | use crate::checked_arithmetic;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `rutabaga_paths` is never read
+  --> /home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/src/renderer_utils.rs:39:9
+   |
+33 | pub struct RutabagaCookie {
+   |            -------------- field in this struct
+...
+39 |     pub rutabaga_paths: Option<RutabagaPaths>,
+   |         ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: direct cast of function item into an integer
+   --> /home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/src/gfxstream.rs:490:44
+    |
+490 |                 value: write_context_fence as usize as u64,
+    |                                            ^^^^^^^^
+    |
+    = note: `#[warn(function_casts_as_integer)]` on by default
+help: first cast to a pointer `as *const ()`
+    |
+490 |                 value: write_context_fence as *const () as usize as u64,
+    |                                            ++++++++++++
+
+warning: direct cast of function item into an integer
+   --> /home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/src/gfxstream.rs:505:49
+    |
+505 |                 value: gfxstream_debug_callback as usize as u64,
+    |                                                 ^^^^^^^^
+    |
+help: first cast to a pointer `as *const ()`
+    |
+505 |                 value: gfxstream_debug_callback as *const () as usize as u64,
+    |                                                 ++++++++++++
+
+   Compiling kumquat_virtio v0.1.76 (/home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/kumquat/server)
+warning: direct cast of function item into an integer
+  --> /home/runner/work/wayondroid/wayondroid/deps/rutabaga_gfx/kumquat/server/src/kumquat.rs:71:42
+   |
+71 |         sa.sa_sigaction = on_dump_signal as usize;
+   |                                          ^^^^^^^^
+   |
+   = note: `#[warn(function_casts_as_integer)]` on by default
+help: first cast to a pointer `as *const ()`
+   |
+71 |         sa.sa_sigaction = on_dump_signal as *const () as usize;
+   |                                          ++++++++++++
+
+warning: `kumquat_virtio` (lib) generated 1 warning (run `cargo fix --lib -p kumquat_virtio` to apply 1 suggestion)
+warning: `rutabaga_gfx` (lib) generated 4 warnings (run `cargo fix --lib -p rutabaga_gfx` to apply 3 suggestions)
+   Compiling vine_kumquat v0.1.0 (/home/runner/work/wayondroid/wayondroid/gpu/kumquat)
+    Finished `release` profile [optimized] target(s) in 13.37s
+-rwxr-xr-x 1 runner runner 2082424 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libEGL_gfxstream.so
+-rwxr-xr-x 1 runner runner 1394552 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libGLESv1_CM_gfxstream.so
+-rwxr-xr-x 1 runner runner 2433656 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libGLESv2_gfxstream.so
+-rwxr-xr-x 1 runner runner 8741768 Jan  2 15:20 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libgfxstream_backend.so
+-rwxr-xr-x 1 runner runner  727632 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libvine_kumquat.so
+-rwxr-xr-x 1 runner runner 2442520 Jan  2 15:23 /home/runner/work/wayondroid/wayondroid/app/src/main/jniLibs/arm64-v8a/libvine_vk_gfxstream.so
+total 19164
+-rwxr-xr-x 1 runner runner 2082424 Jan  2 15:23 libEGL_gfxstream.so
+-rwxr-xr-x 1 runner runner 1394552 Jan  2 15:23 libGLESv1_CM_gfxstream.so
+-rwxr-xr-x 1 runner runner 2433656 Jan  2 15:23 libGLESv2_gfxstream.so
+-rwxr-xr-x 1 runner runner 1794776 Jan  2 15:20 libc++_shared.so
+-rwxr-xr-x 1 runner runner 8741768 Jan  2 15:20 libgfxstream_backend.so
+-rwxr-xr-x 1 runner runner  727632 Jan  2 15:23 libvine_kumquat.so
+-rwxr-xr-x 1 runner runner 2442520 Jan  2 15:23 libvine_vk_gfxstream.so
+=== NDK the app module needs ===
+19.0
+
+Loading package information...                                                  Loading local repository...                                                     [                                       ] 3% Loading local repository...        [                                       ] 3% Fetch remote repository...         [=                                      ] 3% Fetch remote repository...         [=                                      ] 4% Fetch remote repository...         [=                                      ] 5% Fetch remote repository...         [==                                     ] 5% Fetch remote repository...         [==                                     ] 6% Fetch remote repository...         [==                                     ] 7% Fetch remote repository...         [==                                     ] 7% Computing updates...               [===                                    ] 8% Computing updates...               [===                                    ] 10% Computing updates...              [===                                    ] 10% Installing NDK (Side by side) 28.2[===                                    ] 10% Downloading android-ndk-r28c-linux[====                                   ] 10% Downloading android-ndk-r28c-linux[====                                   ] 11% Downloading android-ndk-r28c-linux[====                                   ] 12% Downloading android-ndk-r28c-linux[=====                                  ] 13% Downloading android-ndk-r28c-linux[=====                                  ] 14% Downloading android-ndk-r28c-linux[=====                                  ] 15% Downloading android-ndk-r28c-linux[======                                 ] 15% Downloading android-ndk-r28c-linux[======                                 ] 16% Downloading android-ndk-r28c-linux[======                                 ] 17% Downloading android-ndk-r28c-linux[=======                                ] 18% Downloading android-ndk-r28c-linux[=======                                ] 19% Downloading android-ndk-r28c-linux[=======                                ] 20% Downloading android-ndk-r28c-linux[========                               ] 20% Downloading android-ndk-r28c-linux[========                               ] 21% Downloading android-ndk-r28c-linux[========                               ] 22% Downloading android-ndk-r28c-linux[=========                              ] 23% Downloading android-ndk-r28c-linux[=========                              ] 24% Downloading android-ndk-r28c-linux[=========                              ] 25% Downloading android-ndk-r28c-linux[==========                             ] 25% Downloading android-ndk-r28c-linux[==========                             ] 26% Downloading android-ndk-r28c-linux[==========                             ] 27% Downloading android-ndk-r28c-linux[===========                            ] 28% Downloading android-ndk-r28c-linux[===========                            ] 29% Downloading android-ndk-r28c-linux[===========                            ] 30% Downloading android-ndk-r28c-linux[============                           ] 30% Downloading android-ndk-r28c-linux[============                           ] 31% Downloading android-ndk-r28c-linux[============                           ] 32% Downloading android-ndk-r28c-linux[============                           ] 33% Downloading android-ndk-r28c-linux[============                           ] 33% Unzipping...                      [============                           ] 33% Unzipping... android-ndk-r28c/    [============                           ] 33% Unzipping... android-ndk-r28c/READ[=============                          ] 33% Unzipping... android-ndk-r28c/READ[=============                          ] 33% Unzipping... android-ndk-r28c/meta[=============                          ] 33% Unzipping... android-ndk-r28c/shad[=============                          ] 33% Unzipping... android-ndk-r28c/ndk-[=============                          ] 33% Unzipping... android-ndk-r28c/wrap[=============                          ] 33% Unzipping... android-ndk-r28c/ndk-[=============                          ] 33% Unzipping... android-ndk-r28c/tool[=============                          ] 34% Unzipping... android-ndk-r28c/tool[=============                          ] 35% Unzipping... android-ndk-r28c/tool[==============                         ] 35% Unzipping... android-ndk-r28c/tool[==============                         ] 36% Unzipping... android-ndk-r28c/tool[==============                         ] 37% Unzipping... android-ndk-r28c/tool[===============                        ] 38% Unzipping... android-ndk-r28c/tool[===============                        ] 39% Unzipping... android-ndk-r28c/tool[===============                        ] 40% Unzipping... android-ndk-r28c/tool[================                       ] 40% Unzipping... android-ndk-r28c/tool[================                       ] 41% Unzipping... android-ndk-r28c/tool[================                       ] 42% Unzipping... android-ndk-r28c/tool[=================                      ] 43% Unzipping... android-ndk-r28c/tool[=================                      ] 44% Unzipping... android-ndk-r28c/tool[=================                      ] 45% Unzipping... android-ndk-r28c/tool[==================                     ] 45% Unzipping... android-ndk-r28c/tool[==================                     ] 46% Unzipping... android-ndk-r28c/tool[==================                     ] 47% Unzipping... android-ndk-r28c/tool[===================                    ] 48% Unzipping... android-ndk-r28c/tool[===================                    ] 49% Unzipping... android-ndk-r28c/tool[===================                    ] 50% Unzipping... android-ndk-r28c/tool[====================                   ] 50% Unzipping... android-ndk-r28c/tool[====================                   ] 51% Unzipping... android-ndk-r28c/tool[====================                   ] 52% Unzipping... android-ndk-r28c/tool[=====================                  ] 53% Unzipping... android-ndk-r28c/tool[=====================                  ] 54% Unzipping... android-ndk-r28c/tool[=====================                  ] 54% Unzipping... android-ndk-r28c/buil[=====================                  ] 54% Unzipping... android-ndk-r28c/sour[=====================                  ] 54% Unzipping... android-ndk-r28c/NOTI[=====================                  ] 54% Unzipping... android-ndk-r28c/ndk-[=====================                  ] 54% Unzipping... android-ndk-r28c/NOTI[=====================                  ] 54% Unzipping... android-ndk-r28c/pyth[=====================                  ] 54% Unzipping... android-ndk-r28c/preb[=====================                  ] 54% Unzipping... android-ndk-r28c/ndk-[=====================                  ] 54% Unzipping... android-ndk-r28c/sour[=====================                  ] 54% Unzipping... android-ndk-r28c/simp[=====================                  ] 55% Unzipping... android-ndk-r28c/simp[=====================                  ] 55% Unzipping... android-ndk-r28c/CHAN[=======================================] 100% Unzipping... android-ndk-r28c/CHA
+
+27.2.12479018
+28.2.13676358
+28.2.13676358
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   64G   82G  44% /
+=== Assemble the debug APK ===
+Fetching distribution.
+Downloading https://services.gradle.org/distributions/gradle-9.8.0-bin.zip
+..............10%..............20%...............30%..............40%...............50%..............60%...............70%..............80%...............90%..............100%
+
+Welcome to Gradle 9.8.0!
+
+Here are the highlights of this release:
+ - Java 27 support
+ - Maven mirror settings reuse
+ - Linked problem locations in build output
+
+For more details see https://docs.gradle.org/9.8.0/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Checking the license for package Android SDK Build-Tools 36 in /home/runner/work/wayondroid/wayondroid/.android-sdk/licenses
+License for package Android SDK Build-Tools 36 accepted.
+Preparing "Install Android SDK Build-Tools 36 v.36.0.0".
+"Install Android SDK Build-Tools 36 v.36.0.0" ready.
+Installing Android SDK Build-Tools 36 in /home/runner/work/wayondroid/wayondroid/.android-sdk/build-tools/36.0.0
+"Install Android SDK Build-Tools 36 v.36.0.0" complete.
+"Install Android SDK Build-Tools 36 v.36.0.0" finished.
+Checking the license for package Android SDK Platform 37.0 in /home/runner/work/wayondroid/wayondroid/.android-sdk/licenses
+License for package Android SDK Platform 37.0 accepted.
+Preparing "Install Android SDK Platform 37.0 (revision 2)".
+"Install Android SDK Platform 37.0 (revision 2)" ready.
+Installing Android SDK Platform 37.0 in /home/runner/work/wayondroid/wayondroid/.android-sdk/platforms/android-37.0
+"Install Android SDK Platform 37.0 (revision 2)" complete.
+"Install Android SDK Platform 37.0 (revision 2)" finished.
+[=========                              ] 25%                                   
+> Task :app:buildTawcrootAarch64
+==> compiling libtawcroot.so (abi=aarch64 base=0x2000000000)
+==> libtawcroot.so: 234320 bytes
+    type=EXEC entry=0x200003C85C no-PT_INTERP=ok
+    staged at jniLibs/arm64-v8a/libtawcroot.so
+    staged at jniLibs/arm64-v8a/libbinderd.so
+==> tawcroot build OK
+
+> Task :app:buildTawcrootX86_64
+==> compiling libtawcroot.so (abi=x86_64 base=0x40000000)
+==> libtawcroot.so: 259752 bytes
+    type=EXEC entry=0x40042D92 no-PT_INTERP=ok
+    staged at jniLibs/x86_64/libtawcroot.so
+    staged at jniLibs/x86_64/libbinderd.so
+==> tawcroot build OK
+
+> Task :app:preBuild
+> Task :app:preDebugBuild
+> Task :app:configureCMakeDebug[arm64-v8a]
+> Task :app:buildCMakeDebug[arm64-v8a]
+> Task :app:configureCMakeDebug[armeabi-v7a]
+> Task :app:buildCMakeDebug[armeabi-v7a]
+> Task :app:configureCMakeDebug[x86]
+
+> Task :app:buildCMakeDebug[x86]
+C/C++: ninja: Entering directory `/home/runner/work/wayondroid/wayondroid/app/.cxx/Debug/5y42243r/x86'
+C/C++: /home/runner/work/wayondroid/wayondroid/app/src/main/cpp/rootless/ext4_extract.c:252:22: warning: misaligned atomic operation may incur significant performance penalty; the expected alignment (8 bytes) exceeds the actual alignment (4 bytes) [-Watomic-alignment]
+C/C++:   252 |             if (ids) __atomic_store_n(&s->ids, ids, __ATOMIC_RELEASE);
+C/C++:       |                      ^
+C/C++: /home/runner/work/wayondroid/wayondroid/app/src/main/cpp/rootless/ext4_extract.c:253:18: warning: misaligned atomic operation may incur significant performance penalty; the expected alignment (8 bytes) exceeds the actual alignment (4 bytes) [-Watomic-alignment]
+C/C++:   253 |             else __atomic_store_n(&s->dev, TAWCROOT_OWNERS_TOMB, __ATOMIC_RELEASE);
+C/C++:       |                  ^
+C/C++: /home/runner/work/wayondroid/wayondroid/app/src/main/cpp/rootless/ext4_extract.c:263:9: warning: misaligned atomic operation may incur significant performance penalty; the expected alignment (8 bytes) exceeds the actual alignment (4 bytes) [-Watomic-alignment]
+C/C++:   263 |         __atomic_store_n(&s->dev, TAWCROOT_OWNERS_TOMB, __ATOMIC_RELAXED);
+C/C++:       |         ^
+C/C++: /home/runner/work/wayondroid/wayondroid/app/src/main/cpp/rootless/ext4_extract.c:266:5: warning: misaligned atomic operation may incur significant performance penalty; the expected alignment (8 bytes) exceeds the actual alignment (4 bytes) [-Watomic-alignment]
+C/C++:   266 |     __atomic_store_n(&s->ino, ino, __ATOMIC_RELEASE);
+C/C++:       |     ^
+C/C++: /home/runner/work/wayondroid/wayondroid/app/src/main/cpp/rootless/ext4_extract.c:267:5: warning: misaligned atomic operation may incur significant performance penalty; the expected alignment (8 bytes) exceeds the actual alignment (4 bytes) [-Watomic-alignment]
+C/C++:   267 |     __atomic_store_n(&s->ids, ids, __ATOMIC_RELEASE);
+C/C++:       |     ^
+C/C++: /home/runner/work/wayondroid/wayondroid/app/src/main/cpp/rootless/ext4_extract.c:268:5: warning: misaligned atomic operation may incur significant performance penalty; the expected alignment (8 bytes) exceeds the actual alignment (4 bytes) [-Watomic-alignment]
+C/C++:   268 |     __atomic_store_n(&s->dev, dev, __ATOMIC_RELEASE);
+C/C++:       |     ^
+C/C++: 6 warnings generated.
+
+> Task :app:configureCMakeDebug[x86_64]
+> Task :app:buildCMakeDebug[x86_64]
+> Task :app:mergeDebugJniLibFolders
+> Task :app:desugarDebugFileDependencies
+> Task :app:mergeDebugNativeLibs
+> Task :app:mergeDebugArtProfile
+> Task :app:generateDebugBuildConfig
+> Task :app:compileDebugAidl
+> Task :app:generateDebugResources
+> Task :app:stripDebugDebugSymbols
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:parseDebugLocalResources
+> Task :app:extractDebugNativeSymbolTables
+> Task :app:javaPreCompileDebug
+> Task :app:generateDebugRFile
+> Task :app:checkDebugAarMetadata
+> Task :app:mergeDebugNativeDebugMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:compileDebugNavigationResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:mergeDebugResources
+> Task :app:processDebugManifestForPackage
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeDebugStartupProfile
+> Task :app:processDebugResources
+> Task :app:kspDebugKotlin
+> Task :app:mergeExtDexDebug
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :app:extractDebugVersionControlInfo
+> Task :app:extractProguardFiles
+> Task :app:collectDebugDependencies
+> Task :app:sdkDebugDependencyData
+> Task :app:validateSigningDebug
+> Task :app:optimizeDebugResources
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/AboutScreen.kt:52:43 'val Icons.Outlined.Article: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.Article.
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/AppShortcutsScreen.kt:123:57 'val Icons.Outlined.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.KeyboardArrowRight.
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/AppShortcutsScreen.kt:178:65 'val Icons.Outlined.AddToHomeScreen: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.AddToHomeScreen.
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/InstanceLogsScreen.kt:59:33 'fun <reified VM : ViewModel> hiltViewModel(viewModelStoreOwner: ViewModelStoreOwner = ..., key: String? = ...): VM' is deprecated. Moved to package: androidx.hilt.lifecycle.viewmodel.compose.
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/InstanceLogsScreen.kt:72:43 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/SettingsScreen.kt:167:43 'val Icons.Outlined.AddToHomeScreen: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.AddToHomeScreen.
+w: file:///home/runner/work/wayondroid/wayondroid/app/src/main/java/com/hexadecinull/vineos/ui/screens/SettingsScreen.kt:424:32 'val Icons.Outlined.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.KeyboardArrowRight.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:hiltCollectClassesDebug
+> Task :app:copyRoomSchemas
+> Task :app:hiltAggregateDepsDebug
+> Task :app:generateDebugLintVitalReportModel
+> Task :app:hiltJavaCompileDebug
+> Task :app:transformDebugClassesWithAsm
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugGlobalSynthetics
+> Task :app:processDebugJavaRes
+> Task :app:mergeDebugJavaResource
+> Task :app:mergeDexDebug
+> Task :app:compileDebugArtProfile
+> Task :app:lintVitalAnalyzeDebug
+> Task :app:lintVitalReportDebug
+> Task :app:lintVitalDebug
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+
+[Incubating] Problems report is available at: file:///home/runner/work/wayondroid/wayondroid/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 4m 48s
+67 actionable tasks: 67 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.0/userguide/configuration_cache_enabling.html
+=== Unit tests ===
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:buildTawcrootAarch64 UP-TO-DATE
+> Task :app:buildTawcrootX86_64 UP-TO-DATE
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:compileDebugAidl UP-TO-DATE
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :app:processDebugNavigationResources UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :app:generateDebugRFile UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:compileDebugNavigationResources UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:mergeDebugUnitTestManifest
+> Task :app:processDebugUnitTestManifest
+> Task :app:generateDebugUnitTestConfig
+> Task :app:kspDebugKotlin
+> Task :app:compileDebugKotlin UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac
+> Task :app:hiltCollectClassesDebug
+> Task :app:hiltAggregateDepsDebug UP-TO-DATE
+> Task :app:hiltJavaCompileDebug UP-TO-DATE
+> Task :app:transformDebugClassesWithAsm UP-TO-DATE
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:kspDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:copyRoomSchemas NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:hiltCollectClassesDebugUnitTest
+> Task :app:hiltAggregateDepsDebugUnitTest
+> Task :app:hiltJavaCompileDebugUnitTest NO-SOURCE
+> Task :app:transformDebugUnitTestClassesWithAsm
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+> Task :app:testDebugUnitTest
+
+[Incubating] Problems report is available at: file:///home/runner/work/wayondroid/wayondroid/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 43s
+41 actionable tasks: 15 executed, 26 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.0/userguide/configuration_cache_enabling.html
