@@ -191,7 +191,15 @@ mkdir -p "$RAM/.magisk" 2>/dev/null
 # filesystem for chmod and mount. A tmpfs does - the probe mounted one at
 # boot-complete and it worked - so the daemon gets a real one to work in.
 # Everything under .magisk is runtime state, rebuilt every boot anyway.
-run /system/bin/timeout 10 /system/bin/mount -t tmpfs -o mode=0700 tmpfs "$RAM/.magisk"
+# Exactly once. This preamble runs for every stage - post-fs-data, service,
+# boot-complete, zygote-restart - and mounting here unconditionally gave each
+# stage a brand new empty tmpfs, which threw away the daemon's socket and its
+# module mounts three times per boot. The log shows it plainly: a fresh mount at
+# 02:22:10 and `magisk -V` answering "No daemon is currently running!" two
+# seconds later. The guard makes the first stage mount it and the rest keep it.
+if ! grep -q " $RAM/.magisk tmpfs " /proc/mounts 2>/dev/null; then
+    run /system/bin/timeout 10 /system/bin/mount -t tmpfs -o mode=0700 tmpfs "$RAM/.magisk"
+fi
 mkdir -p "$RAM/.magisk/device" "$RAM/.magisk/worker" 2>/dev/null
 chmod 700 "$RAM/.magisk/device" "$RAM/.magisk/worker" 2>/dev/null
 for f in magisk magisk32 magisk64 magiskinit magiskboot magiskpolicy busybox stub.apk init-ld util_functions.sh; do
