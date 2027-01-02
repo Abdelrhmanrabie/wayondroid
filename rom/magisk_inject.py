@@ -356,8 +356,18 @@ ls -l "$APP" 2>&1
 # Give it the label pm expects for an APK. chcon and restorecon are both tried
 # because a permissive guest may carry only one of them.
 chcon u:object_r:apk_data_file:s0 "$APP" 2>/dev/null || restorecon "$APP" 2>/dev/null
-pm install -r "$APP" 2>&1
+# Neither chcon nor restorecon relabels a file on the passthrough rootfs (the
+# copy keeps app_data_file with the app's categories), and system_server then
+# refuses to open it. `pm install -S <size>` streams the APK over stdin instead,
+# so system_server never opens the path at all.
+n=$(stat -c %s "$APP" 2>/dev/null)
+pm install -r -S "$n" < "$APP" 2>&1
 rc=$?
+if [ "$rc" -ne 0 ] || [ -z "$n" ]; then
+    echo "install-app: stream install failed (rc=$rc), trying path"
+    pm install -r "$APP" 2>&1
+    rc=$?
+fi
 [ "$rc" -eq 0 ] && touch /data/adb/magisk/.app-installed
 echo "install-app: pm install rc=$rc"
 exit 0

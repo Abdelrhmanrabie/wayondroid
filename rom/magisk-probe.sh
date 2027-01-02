@@ -135,7 +135,19 @@ run /system/bin/timeout 35 "$RAM/su" -c /data/adb/pfdprobe.sh
 # marker it writes on success, the copied APK and its label, and whether the
 # package manager has the app.
 run /system/bin/sh -c "ls -l /data/adb/magisk/.app-installed 2>&1; ls -l /data/local/tmp/magisk.apk /data/adb/magisk.apk 2>&1"
+run /system/bin/sh -c "ls -l /system/bin/chcon /system/bin/restorecon 2>&1"
 run /system/bin/timeout 10 /system/bin/sh -c "pm list packages 2>/dev/null | grep -i magisk; echo pm-list-rc=$?"
 run /system/bin/timeout 10 /system/bin/sh -c "dumpsys package com.topjohnwu.magisk 2>/dev/null | grep -E 'versionName=|firstInstallTime=|lastUpdateTime=' | head -5"
+
+# Install the Magisk app through stdin. install-app.sh uses `pm install PATH`,
+# and system_server refuses to open that path:
+#   Unknown class fileSystem server has no access to read file context
+#   u:object_r:app_data_file:s0:c168,... (from path /data/local/tmp/magisk.apk)
+# chcon/restorecon cannot relabel a copy on the passthrough rootfs, so the copy
+# keeps the app data dir's label. `pm install -S <size>` streams the APK over
+# the shell's stdin instead, and system_server never opens the file itself.
+# On success drop the marker install-app.sh checks, so it exits without trying
+# the path install again. Bounded so boot-complete can never hang here.
+run /system/bin/timeout 45 /system/bin/sh -c 'if [ ! -f /data/adb/magisk/.app-installed ] && [ -f /system/etc/init/magisk/magisk.apk ]; then n=$(stat -c %s /system/etc/init/magisk/magisk.apk); pm install -r -S "$n" < /system/etc/init/magisk/magisk.apk 2>&1; rc=$?; echo "pm-install-stream rc=$rc"; [ "$rc" -eq 0 ] && mkdir -p /data/adb/magisk && touch /data/adb/magisk/.app-installed; else echo "pm-install-stream skipped"; fi'
 
 say "=== probe (fetched) end ==="
